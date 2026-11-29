@@ -25,7 +25,7 @@ ventas_bp = Blueprint("ventas", __name__)
 @permiso_modulo("ventas")
 def ventas():
     empresa = request.args.get("empresa", "comercial")
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
 
     # Obtener campos del formulario
     desde = request.args.get("desde")
@@ -157,9 +157,10 @@ def ventas():
 
 @ventas_bp.route("/descargar_excel")
 @login_requerido
+@permiso_modulo("ventas")
 def descargar_excel():
     empresa = request.args.get("empresa", "comercial")
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
 
     sucursal = request.args.get("sucursal")
     semana = request.args.get("semana")
@@ -256,13 +257,14 @@ def ventas_historico():
 
 @ventas_bp.route("/api/historico-resumen")
 @login_requerido
+@permiso_modulo("ventas.historico")
 def api_historico_resumen():
     """Cards de productos significativos: top neto, mayor crecimiento, mayor caída."""
     empresa = request.args.get("empresa", "comercial")
     sucursal = request.args.get("sucursal")
     familia = request.args.get("familia")
 
-    df_base = obtener_datos(empresa)
+    df_base = obtener_datos(empresa, copiar=False)
     if df_base.empty:
         return jsonify({"top_neto": [], "top_crecimiento": [], "top_caida": [],
                         "sucursales": [], "familias": []})
@@ -344,6 +346,7 @@ def api_historico_resumen():
 
 @ventas_bp.route("/api/historico-producto")
 @login_requerido
+@permiso_modulo("ventas.historico")
 def api_historico_producto():
     """Detalle histórico de un producto: series semanales de neto, cantidad y precio."""
     empresa = request.args.get("empresa", "comercial")
@@ -354,7 +357,7 @@ def api_historico_producto():
     if not producto:
         return jsonify({"error": "Falta parámetro producto"}), 400
 
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
     df_f = filtrar_dataframe(df, tipo="FAMILIA", valor=familia or "TODOS",
                              sucursal=sucursal, semana=None, año=None, desde=None, hasta=None)
 

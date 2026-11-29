@@ -3,7 +3,7 @@
 {% block title %}Pizarra de Solicitudes{% endblock %}
 
 {% block content %}
-<link href="{{ url_for('static', filename='css/pizarra.css') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/pizarra.css') }}?v=2" rel="stylesheet">
 
 <script>
     const ROL_USUARIO = "{{ session.get('rol') }}";

@@ -490,6 +490,7 @@ def banco():
 # --- RUTA PARA VISUALIZAR LOS RESPALDOS LOCALES ---
 @finanzas_bp.route('/respaldo/<filename>')
 @login_requerido
+@permiso_modulo('flujo')
 def ver_respaldo(filename):
     return send_from_directory(UPLOAD_FOLDER_PAGOS, filename)
 

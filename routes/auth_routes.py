@@ -16,9 +16,11 @@ def obtener_ruta_inicio(rol):
 
 
 def _client_ip() -> str:
-    # Si el hosting envía X-Forwarded-For, usar el primero (cliente).
-    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return forwarded or (request.remote_addr or "")
+    # X-Forwarded-For: el cliente puede inventar los primeros valores; el ÚLTIMO
+    # lo agrega el proxy del hosting (Apache/Passenger), así que es el confiable.
+    # Antes se usaba el primero y un atacante podía saltarse el límite por IP.
+    partes = [p.strip() for p in (request.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
+    return partes[-1] if partes else (request.remote_addr or "")
 
 
 @auth_bp.route("/", methods=["GET", "POST"])

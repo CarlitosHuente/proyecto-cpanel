@@ -98,6 +98,28 @@ def permiso_modulo(modulo):
     return wrapper
 
 
+def permiso_alguno(*modulos):
+    """Como permiso_modulo, pero basta con tener UNO de los módulos.
+
+    Para APIs que usan varias pantallas (ej. /api/latest-date-info lo llaman
+    Dashboard, Ventas por horario y Promos): quien puede abrir cualquiera de
+    esas pantallas puede llamar la API.
+    """
+    def wrapper(f):
+        @wraps(f)
+        def decorado(*args, **kwargs):
+            if "usuario" not in session:
+                return redirect(url_for("auth.login"))
+
+            rol = session.get("rol", "invitado")
+            if not any(tiene_permiso(rol, m) for m in modulos):
+                return render_template("403.html"), 403
+
+            return f(*args, **kwargs)
+        return decorado
+    return wrapper
+
+
 def obtener_ruta_inicio_rol(rol: str):
     """URL de inicio configurable por rol (roles_config.json)."""
     endpoint = pagina_inicio_para_rol(rol)

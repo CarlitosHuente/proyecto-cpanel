@@ -8,6 +8,27 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Seguridad y rendimiento (fase 1)
+
+**Seguridad**
+- APIs de Dashboard y Ventas ahora exigen el mismo permiso que su pantalla (antes bastaba con tener sesión). `/api/latest-date-info` y `/api/sucursales-horario` aceptan cualquiera de las pantallas que las usan (nuevo decorador `permiso_alguno` en `utils/auth.py`).
+- `/config/anuncios/toggle` exige permiso `config`; `/finanzas/respaldo/<archivo>` exige `flujo`.
+- Imágenes de anuncios: solo JPG, PNG, GIF o WEBP (antes cualquier extensión, servida sin login).
+- Límite de subida por petición: 150 MB (`MAX_UPLOAD_MB`), con mensaje claro si se supera.
+- Cabeceras `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN` (`SECURITY_FRAME_OPTIONS=off` lo desactiva), `Referrer-Policy`; HSTS si `SESSION_COOKIE_SECURE=1`.
+- Rate-limit de login usa la IP que agrega el proxy (último valor de `X-Forwarded-For`), no la que manda el cliente.
+
+**Rendimiento**
+- `filtrar_dataframe` ya no copia la tabla completa de ventas en cada llamada: una sola máscara y copia solo de las filas filtradas.
+- `obtener_datos(..., copiar=False)` en rutas de Dashboard/Ventas que solo leen: evita duplicar ~550k filas en RAM por consulta (pandas 2.3 en prod).
+- Dashboard: se eliminó `detalle_por_familia` (recorría fila a fila y ninguna pantalla lo usaba; la clave sigue en el JSON, vacía).
+- Logo: 142 KB → 27 KB (600 px, mismo archivo). `pizarra.css?v=2`.
+
+**Corrección**
+- `/api/dashboard-data` daba error 500 cuando el periodo no tenía ventas (`top_productos_cantidad` sin definir; 18 veces en `stderr.log` de prod).
+
+Prueba: 148 respuestas de Dashboard/Ventas idénticas a la versión anterior con datos sintéticos (pandas 2.3.3, igual que prod) + 131 páginas GET con el mismo código de respuesta.
+
 ## 2026-10-30 — Fidelización: una sola aceptación al crear cuenta
 
 - Crear cuenta pide solo las bases del programa. Ya no pide la aceptación de confidencialidad y correos publicitarios.

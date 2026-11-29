@@ -136,6 +136,10 @@ Enfoque actual: mitigar **ataques externos** (sin cuenta). Detalle de cambios en
 - Rate-limit de intentos fallidos de login.
 - Cookies: `HttpOnly` + `SameSite=Lax`; opcional `SESSION_COOKIE_SECURE=1` en HTTPS.
 - Endpoints de cron (`MAIL_SYNC_TOKEN`): no exponer el token; no loguear el valor.
+- APIs JSON: mismo permiso que la pantalla que las usa (`permiso_modulo` o `permiso_alguno`), no solo `login_requerido`.
+- Subidas: máx. `MAX_UPLOAD_MB` (150 por defecto); imágenes públicas solo JPG/PNG/GIF/WEBP.
+- Cabeceras de seguridad en `app.py` (`after_request`).
+- Pandas: `obtener_datos(..., copiar=False)` solo donde el DataFrame se lee o filtra; nunca con `df.loc[...] =` ni `inplace=True`.
 
 ---
 

@@ -9,7 +9,7 @@ from utils.sheet_cache import (
     obtener_dataframe_comercial_export_diagnostico,
 )
 from utils.filters import filtrar_dataframe
-from utils.auth import login_requerido, permiso_modulo # ← importar el decorador
+from utils.auth import login_requerido, permiso_modulo, permiso_alguno
 from utils.db import get_db_connection
 from services.ventas_horario_service import calcular_ventas_horario, listar_sucursales_horario
 from services.promos_vs_individual_service import calcular_promos_vs_individual
@@ -57,6 +57,7 @@ def dashboard():
 
 @dashboard_bp.route("/api/sucursales")
 @login_requerido
+@permiso_modulo("dashboard")
 def api_sucursales():
     empresa = request.args.get("empresa", "comercial")
     tabla = "ventas_comercial" if empresa == "comercial" else "ventas_agricola" if empresa == "agricola" else None
@@ -80,13 +81,14 @@ def api_sucursales():
             conn.close()
 
     # Fallback al cache de datos si falla consulta liviana
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
     sucursales = sorted(df["SUCURSAL"].dropna().unique().tolist()) if "SUCURSAL" in df.columns else []
     return jsonify(sucursales)
 
 
 @dashboard_bp.route("/api/dashboard-data")
 @login_requerido
+@permiso_modulo("dashboard")
 def api_dashboard_data():
     empresa = request.args.get("empresa", "comercial")
     sucursal = request.args.get("sucursal")
@@ -96,7 +98,7 @@ def api_dashboard_data():
     hasta = request.args.get("hasta")
     familia = request.args.get("familia")
 
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
 
     df_filtrado = filtrar_dataframe(
         df,
@@ -117,18 +119,9 @@ def api_dashboard_data():
         .reset_index()
     ) if not df_filtrado.empty else pd.DataFrame(columns=["FAMILIA", "NETO"])
 
+    # `detalle_por_familia` recorría fila por fila todas las ventas del periodo y
+    # ninguna pantalla lo usa (dashboard.js no lo lee). Se deja vacío por compatibilidad.
     detalle_por_familia = {}
-    if not df_filtrado.empty:
-        for _, row in df_filtrado.iterrows():
-            familia_item = str(row["FAMILIA"]) if pd.notna(row["FAMILIA"]) else "SIN FAMILIA"
-            producto = {
-                "descripcion": str(row["DESCRIPCION"]),
-                "neto": float(row["NETO"]) if pd.notna(row["NETO"]) else 0,
-                "cantidad": float(row["CANTIDAD"]) if pd.notna(row["CANTIDAD"]) else 0
-            }
-            if familia_item not in detalle_por_familia:
-                detalle_por_familia[familia_item] = []
-            detalle_por_familia[familia_item].append(producto)
 
     torta_data = [
         {"nombre": str(row["FAMILIA"]) if pd.notna(row["FAMILIA"]) else "SIN FAMILIA", "valor": int(row["NETO"])}
@@ -263,6 +256,7 @@ def api_dashboard_data():
     ranking_sucursales = []
     top_estrellas = []
     top_alertas = []
+    top_productos_cantidad = []  # antes quedaba sin definir si el periodo no tenía ventas → error 500
 
     if empresa == "agricola":
         # Para agrícola, mostrar las últimas 5 semanas en lugar de sucursales
@@ -350,6 +344,7 @@ def api_dashboard_data():
 
 @dashboard_bp.route("/api/dashboard-productos")
 @login_requerido
+@permiso_modulo("dashboard")
 def api_dashboard_productos():
     empresa = request.args.get("empresa", "comercial")
     sucursal = request.args.get("sucursal")
@@ -359,7 +354,7 @@ def api_dashboard_productos():
     hasta = request.args.get("hasta")
     familia = request.args.get("familia")
 
-    df = obtener_datos(empresa)
+    df = obtener_datos(empresa, copiar=False)
 
     df_filtrado = filtrar_dataframe(
         df,
@@ -527,6 +522,7 @@ def api_dashboard_export_origen():
 
 @dashboard_bp.route("/api/latest-date-info")
 @login_requerido
+@permiso_alguno("dashboard", "dashboard.horario", "dashboard.promos")
 def api_latest_date_info():
     empresa = request.args.get("empresa", "comercial")
     tabla = "ventas_comercial" if empresa == "comercial" else "ventas_agricola" if empresa == "agricola" else None
@@ -562,7 +558,7 @@ def api_latest_date_info():
             conn.close()
 
     try:
-        df = obtener_datos(empresa)
+        df = obtener_datos(empresa, copiar=False)
         if not df.empty and "FECHA" in df.columns:
             fecha_mas_reciente = df["FECHA"].max()
             if pd.notna(fecha_mas_reciente):
@@ -630,6 +626,7 @@ def api_dashboard_ventas_horario():
 
 @dashboard_bp.route("/api/sucursales-horario")
 @login_requerido
+@permiso_alguno("dashboard.horario", "dashboard.promos")
 def api_sucursales_horario():
     empresa = request.args.get("empresa", "comercial")
     return jsonify(listar_sucursales_horario(empresa))

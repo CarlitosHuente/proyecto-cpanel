@@ -48,6 +48,14 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = _secure_env in ("1", "true", "yes", "on")
 
+# Tamaño máximo por petición (subidas). Evita que un archivo gigante tumbe el proceso.
+# Default 150 MB (cargas de ventas: hasta 5 Excel). Ajustable con MAX_UPLOAD_MB.
+try:
+    _max_upload_mb = float(os.environ.get("MAX_UPLOAD_MB") or 150)
+except ValueError:
+    _max_upload_mb = 150
+app.config["MAX_CONTENT_LENGTH"] = int(_max_upload_mb * 1024 * 1024)
+
 UPLOAD_FOLDER_CONTAB = os.path.join(BASE_DIR, "uploads", "contab")
 # Crea la carpeta si no existe
 os.makedirs(UPLOAD_FOLDER_CONTAB, exist_ok=True)
@@ -104,6 +112,35 @@ def _sincronizar_permisos_desde_disco():
 
     if sincronizar_si_cambio():
         recargar_permisos()
+
+
+@app.after_request
+def _cabeceras_seguridad(resp):
+    """Cabeceras HTTP básicas de seguridad (no cambian el funcionamiento de las pantallas)."""
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    # Impide que otro sitio muestre la app dentro de un iframe (clickjacking).
+    # SECURITY_FRAME_OPTIONS=off lo desactiva si alguna pantalla se embebe desde otro dominio.
+    frame = (os.environ.get("SECURITY_FRAME_OPTIONS") or "SAMEORIGIN").strip()
+    if frame.lower() not in ("", "off", "0", "false", "no"):
+        h.setdefault("X-Frame-Options", frame)
+    if app.config.get("SESSION_COOKIE_SECURE"):
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
+
+
+@app.errorhandler(413)
+def _archivo_demasiado_grande(_e):
+    limite = int(app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024))
+    msg = f"El archivo supera el máximo permitido ({limite} MB)."
+    quiere_json = request.is_json or request.accept_mimetypes.best == "application/json" or (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
+    if quiere_json or request.path.startswith("/api/"):
+        return {"success": False, "ok": False, "error": msg}, 413
+    flash(msg, "danger")
+    return redirect(url_interna_segura(request.referrer, fallback="/")), 303
 
 
 @app.context_processor

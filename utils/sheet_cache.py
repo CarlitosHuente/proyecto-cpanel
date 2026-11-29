@@ -26,6 +26,11 @@ except ImportError:  # pragma: no cover
 _ultima_actualizacion = {}
 _cache = {}
 
+try:
+    _PANDAS_COW = int(pd.__version__.split(".")[0]) >= 3
+except (ValueError, AttributeError):
+    _PANDAS_COW = False
+
 # --- Caché compartida en disco -------------------------------------------------
 # En cPanel (Passenger) la app corre en varios procesos que se apagan al quedar
 # inactivos. Antes cada proceso tenía su propia copia en memoria y volvía a leer
@@ -479,7 +484,13 @@ def obtener_dataframe_comercial_export_diagnostico():
 
 # Reemplaza la función completa en utils/sheet_cache.py
 
-def obtener_datos(empresa="comercial", raise_errors=False):
+def obtener_datos(empresa="comercial", raise_errors=False, copiar=True):
+    """DataFrame de la fuente (desde caché).
+
+    copiar=False: devuelve una copia liviana (sin duplicar los datos). Úsalo solo
+    donde el resultado se lee o se filtra (df[mask], groupby, nuevas columnas),
+    nunca con df.loc[...] = ... ni inplace=True sobre él.
+    """
     _sincronizar_con_disco(empresa)
     if empresa not in _cache:
         with _bloqueo_carga(empresa):
@@ -489,7 +500,10 @@ def obtener_datos(empresa="comercial", raise_errors=False):
                 sin_cachear = _cargar_desde_fuente(empresa, raise_errors)
                 if sin_cachear is not None:
                     return sin_cachear  # error de carga: se devuelve vacío sin guardarlo
-    return _cache[empresa].copy()
+    # pandas 3 trae copy-on-write: una copia "liviana" ya protege la caché (si quien
+    # la recibe modifica algo, pandas copia solo esa columna). Evita duplicar ~550k
+    # filas en RAM en cada consulta. Con pandas 2 se mantiene la copia completa.
+    return _cache[empresa].copy(deep=copiar and not _PANDAS_COW)
 
 
 def _cargar_desde_fuente(empresa, raise_errors=False):

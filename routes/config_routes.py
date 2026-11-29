@@ -734,6 +734,9 @@ def gestion_anuncios():
     conn.close()
     return render_template("config/anuncios.html", anuncios=anuncios)
 
+_EXT_IMAGEN_ANUNCIO = {"jpg", "jpeg", "png", "gif", "webp"}
+
+
 @config_bp.route("/anuncios/guardar", methods=["POST"])
 @login_requerido
 @permiso_modulo("config")
@@ -749,6 +752,14 @@ def guardar_anuncio():
         file = request.files['imagen']
         if file.filename != '':
             filename = secure_filename(file.filename)
+            # Solo imágenes rasterizadas: la carpeta se sirve sin login (pizarra),
+            # así que un .html/.svg subido podría ejecutar código en el dominio.
+            ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            if ext not in _EXT_IMAGEN_ANUNCIO:
+                return jsonify({
+                    "success": False,
+                    "error": "Formato de imagen no permitido. Usa JPG, PNG, GIF o WEBP.",
+                })
             ruta_guardado = os.path.join(current_app.config['UPLOAD_FOLDER_ANUNCIOS'], filename)
             file.save(ruta_guardado)
             imagen_ruta = filename
@@ -789,6 +800,7 @@ def guardar_anuncio():
 
 @config_bp.route("/anuncios/toggle", methods=["POST"])
 @login_requerido
+@permiso_modulo("config")
 def toggle_anuncio():
     data = request.get_json()
     anuncio_id = data.get("anuncio_id")
@@ -821,6 +833,9 @@ from flask import send_from_directory, current_app
 @config_bp.route("/uploads/anuncios/<filename>")
 def ver_imagen_anuncio(filename):
     """Esta ruta permite al navegador leer la imagen desde la carpeta uploads protegida"""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in _EXT_IMAGEN_ANUNCIO:
+        abort(404)
     return send_from_directory(current_app.config['UPLOAD_FOLDER_ANUNCIOS'], filename)
 
 # ==========================================
