@@ -26,6 +26,12 @@ CATALOGO: List[dict] = [
         "hijos": [],
     },
     {
+        "id": "consultas",
+        "label": "Consultas IA",
+        "desc": "Preguntas en lenguaje natural sobre las ventas; Claude arma el reporte (directorio).",
+        "hijos": [],
+    },
+    {
         "id": "ventas",
         "label": "Ventas",
         "desc": "Análisis comercial y operativo de ventas.",

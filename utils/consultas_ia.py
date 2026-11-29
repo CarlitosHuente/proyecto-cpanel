@@ -1,0 +1,359 @@
+"""
+Consultas IA — conversación con Claude (API de Anthropic) usando las herramientas de
+`utils/consultas_datos.py`.
+
+Flujo: pregunta → Claude decide qué herramientas llamar → la app las ejecuta (solo lectura,
+datos agregados) → Claude redacta el reporte en markdown.
+
+Sin ANTHROPIC_API_KEY (o con CONSULTAS_SIMULAR=1) funciona en **modo simulación**: un
+intérprete simple de la pregunta llama las mismas herramientas y arma un reporte, sin costo.
+Sirve para probar la pantalla y los datos mientras no hay créditos de API.
+
+Variables de entorno:
+  ANTHROPIC_API_KEY         clave de la consola (platform.claude.com)
+  CONSULTAS_MODELO          default claude-sonnet-5-5
+  CONSULTAS_SIMULAR         1 = forzar simulación aunque haya clave
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+import requests
+
+from utils.consultas_datos import HERRAMIENTAS, catalogo, comparar_periodos, ejecutar_herramienta, ticket_promedio, ventas
+
+API_URL = "https://api.anthropic.com/v1/messages"
+API_VERSION = "2023-06-01"
+MODELO_DEFAULT = "claude-sonnet-5-5"
+MAX_VUELTAS = 8          # llamadas a herramientas por pregunta
+MAX_TOKENS_RESPUESTA = 2500
+TIMEOUT_SEG = 120
+
+# USD por millón de tokens (platform.claude.com/docs/en/about-claude/pricing, 2026-11).
+# Escritura de caché: 1,25 × entrada (caché de 5 minutos).
+PRECIOS = {
+    "claude-opus-5-5": {"in": 4.00, "out": 20.00, "cache_read": 0.20},
+    "claude-sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_read": 0.10},
+    "claude-haiku-5-5": {"in": 0.10, "out": 0.50, "cache_read": 0.01},
+}
+
+
+def _zona_chile_hoy() -> date:
+    try:
+        import pytz
+
+        return datetime.now(pytz.timezone("America/Santiago")).date()
+    except Exception:
+        return date.today()
+
+
+def configuracion() -> dict:
+    clave = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+    simular = (os.environ.get("CONSULTAS_SIMULAR") or "").strip().lower() in ("1", "true", "si", "sí", "yes")
+    modelo = (os.environ.get("CONSULTAS_MODELO") or MODELO_DEFAULT).strip()
+    return {"clave": clave, "modelo": modelo, "simulacion": simular or not clave}
+
+
+def costo_usd(modelo: str, uso: Dict[str, int]) -> float:
+    p = PRECIOS.get(modelo) or PRECIOS[MODELO_DEFAULT]
+    entrada = uso.get("input_tokens", 0) * p["in"]
+    escritura = uso.get("cache_creation_input_tokens", 0) * p["in"] * 1.25
+    lectura = uso.get("cache_read_input_tokens", 0) * p["cache_read"]
+    salida = uso.get("output_tokens", 0) * p["out"]
+    return round((entrada + escritura + lectura + salida) / 1_000_000, 6)
+
+
+def _instrucciones(hoy: date, cat: dict) -> str:
+    return f"""Eres el analista de ventas de Huentelauquen (empresa chilena de empanadas, quesos y productos).
+Respondes preguntas del directorio sobre las ventas comerciales de las sucursales.
+
+Hoy es {DIAS_ES[hoy.weekday()]} {hoy.isoformat()} (hora de Chile).
+Ventas cargadas desde {cat.get('datos_desde')} hasta {cat.get('datos_hasta')} (último día con datos; lo posterior aún no se sube).
+Sucursales: {', '.join(cat.get('sucursales') or [])}.
+Familias: {', '.join(cat.get('familias') or [])}.
+
+Reglas:
+- Usa SIEMPRE las herramientas para obtener cifras. Nunca inventes ni estimes números que no vengan de ellas.
+- Montos: ventas NETAS sin IVA, en pesos chilenos, sin decimales y con punto de miles (ej. $1.234.567). Porcentajes con 1 decimal.
+- "Semana pasada" = lunes a domingo de la semana anterior a hoy. "Este año / lo que va del año" = desde el 1 de enero hasta el último día con datos.
+- Comparativos año contra año: compara el MISMO rango de días (ej. 1-ene al último día con datos de este año vs. el mismo rango del año anterior), salvo que pidan otra cosa. Indica los rangos usados.
+- Si el periodo pedido pasa del último día con datos, adviértelo (puede haber ventas sin cargar).
+- Si piden algo que no está en estos datos (costos, márgenes, clientes, stock), dilo con claridad.
+- Para "qué bajó / qué subió" usa comparar_periodos agrupando por familia y luego por producto si aporta.
+
+Formato de la respuesta (markdown, en español):
+1. Un título corto (###).
+2. Resumen de 2 a 3 frases con la respuesta directa y las cifras clave.
+3. Tabla(s) markdown con los datos relevantes (no más de 15 filas por tabla).
+4. "Hallazgos": 2 a 5 viñetas concretas (qué subió, qué bajó, cuánto).
+5. Si corresponde, una línea final "A revisar:" con advertencias (datos incompletos, días sin ventas, etc.).
+Sé breve y concreto: lo leen dueños de la empresa."""
+
+
+DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _herramientas_api() -> List[dict]:
+    tools = [dict(t) for t in HERRAMIENTAS]
+    # Caché de instrucciones + herramientas: se reusa en cada vuelta de la misma pregunta.
+    tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
+    return tools
+
+
+def _llamar_api(cfg: dict, system: str, mensajes: List[dict]) -> dict:
+    r = requests.post(
+        API_URL,
+        headers={
+            "x-api-key": cfg["clave"],
+            "anthropic-version": API_VERSION,
+            "content-type": "application/json",
+        },
+        json={
+            "model": cfg["modelo"],
+            "max_tokens": MAX_TOKENS_RESPUESTA,
+            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            "tools": _herramientas_api(),
+            "messages": mensajes,
+        },
+        timeout=TIMEOUT_SEG,
+    )
+    if r.status_code != 200:
+        try:
+            detalle = r.json().get("error", {}).get("message") or r.text[:300]
+        except Exception:
+            detalle = r.text[:300]
+        if r.status_code in (401, 403):
+            raise RuntimeError(f"La clave de API no es válida o no tiene permiso ({detalle}).")
+        if r.status_code == 400 and "credit" in detalle.lower():
+            raise RuntimeError("La cuenta de API no tiene saldo (créditos). Revisa la consola de Claude.")
+        if r.status_code == 429:
+            raise RuntimeError("La API está limitando la frecuencia de consultas. Intenta en un minuto.")
+        raise RuntimeError(f"Error de la API ({r.status_code}): {detalle}")
+    return r.json()
+
+
+def _resumen_resultado(res: dict) -> str:
+    """Texto breve para mostrar en 'Datos usados'."""
+    if "error" in res:
+        return "Error: " + str(res["error"])
+    partes = []
+    for k in ("total_neto", "total_neto_a", "total_neto_b", "ticket_promedio", "boletas"):
+        if k in res:
+            partes.append(f"{k}={res[k]:,}".replace(",", "."))
+    if "filas" in res:
+        partes.append(f"{len(res['filas'])} filas")
+    if "sucursales" in res:
+        partes.append(f"{len(res['sucursales'])} sucursales")
+    return ", ".join(partes) or "ok"
+
+
+def responder(pregunta: str, hoy: Optional[date] = None) -> dict:
+    """
+    Responde una pregunta. Devuelve:
+    {respuesta_md, pasos:[{herramienta, parametros, resultado, resumen}], uso:{...},
+     costo_usd, modelo, simulacion, segundos}
+    """
+    cfg = configuracion()
+    hoy = hoy or _zona_chile_hoy()
+    t0 = time.time()
+    if cfg["simulacion"]:
+        out = _simular(pregunta, hoy)
+        out.update({"modelo": cfg["modelo"], "simulacion": True, "segundos": round(time.time() - t0, 1)})
+        return out
+
+    cat = catalogo(hoy)
+    system = _instrucciones(hoy, cat)
+    mensajes: List[dict] = [{"role": "user", "content": pregunta}]
+    pasos: List[dict] = []
+    uso = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    texto_final = ""
+
+    for _ in range(MAX_VUELTAS + 1):
+        resp = _llamar_api(cfg, system, mensajes)
+        for k in uso:
+            uso[k] += int((resp.get("usage") or {}).get(k) or 0)
+        contenido = resp.get("content") or []
+        textos = [b.get("text", "") for b in contenido if b.get("type") == "text"]
+        llamadas = [b for b in contenido if b.get("type") == "tool_use"]
+        if resp.get("stop_reason") != "tool_use" or not llamadas:
+            texto_final = "\n".join(t for t in textos if t).strip()
+            break
+        if len(pasos) >= MAX_VUELTAS:
+            texto_final = "\n".join(textos).strip() or "No pude completar el análisis con las consultas permitidas. Intenta acotar la pregunta."
+            break
+        mensajes.append({"role": "assistant", "content": contenido})
+        resultados = []
+        for ll in llamadas:
+            res = ejecutar_herramienta(ll.get("name"), ll.get("input") or {})
+            pasos.append({
+                "herramienta": ll.get("name"),
+                "parametros": ll.get("input") or {},
+                "resumen": _resumen_resultado(res),
+                "resultado": res,
+            })
+            resultados.append({
+                "type": "tool_result",
+                "tool_use_id": ll.get("id"),
+                "content": json.dumps(res, ensure_ascii=False, default=str),
+                **({"is_error": True} if "error" in res else {}),
+            })
+        mensajes.append({"role": "user", "content": resultados})
+
+    return {
+        "respuesta_md": texto_final or "(Sin respuesta)",
+        "pasos": pasos,
+        "uso": uso,
+        "costo_usd": costo_usd(cfg["modelo"], uso),
+        "modelo": cfg["modelo"],
+        "simulacion": False,
+        "segundos": round(time.time() - t0, 1),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Modo simulación (sin API): interpreta lo básico de la pregunta y usa las mismas herramientas.
+# ---------------------------------------------------------------------------
+
+def _fold(s: str) -> str:
+    import unicodedata
+
+    s = unicodedata.normalize("NFD", (s or "").lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def _clp(n) -> str:
+    try:
+        v = int(round(float(n)))
+    except (TypeError, ValueError):
+        return "—"
+    return ("-" if v < 0 else "") + "$" + f"{abs(v):,}".replace(",", ".")
+
+
+def _pct(v) -> str:
+    return "—" if v is None else f"{v:+.1f}%".replace(".", ",")
+
+
+def _detectar(pregunta: str, opciones: List[str]) -> Optional[str]:
+    q = " " + re.sub(r"[^a-z0-9]+", " ", _fold(pregunta)) + " "
+    mejor = None
+    for o in opciones:
+        claves = {re.sub(r"[^a-z0-9]+", " ", _fold(o)).strip()}
+        claves |= {w for w in claves for w in w.split() if len(w) >= 4}
+        for c in sorted(claves, key=len, reverse=True):
+            if c and f" {c} " in q:
+                if mejor is None or len(c) > len(mejor[1]):
+                    mejor = (o, c)
+                break
+    return mejor[0] if mejor else None
+
+
+def _periodo(pregunta: str, hoy: date, ultimo: date):
+    q = _fold(pregunta)
+    lunes = hoy - timedelta(days=hoy.weekday())
+    if "semana pasada" in q or "ultima semana" in q:
+        return lunes - timedelta(days=7), lunes - timedelta(days=1), "la semana pasada"
+    if "esta semana" in q:
+        return lunes, min(hoy, ultimo), "esta semana"
+    if "mes pasado" in q:
+        fin = hoy.replace(day=1) - timedelta(days=1)
+        return fin.replace(day=1), fin, "el mes pasado"
+    if "este mes" in q:
+        return hoy.replace(day=1), min(hoy, ultimo), "este mes"
+    if "ano pasado" in q:
+        return date(hoy.year - 1, 1, 1), date(hoy.year - 1, 12, 31), f"el año {hoy.year - 1}"
+    if "este ano" in q or "lo que va" in q or "lleva" in q:
+        return date(hoy.year, 1, 1), min(hoy, ultimo), f"lo que va de {hoy.year}"
+    return lunes - timedelta(days=7), lunes - timedelta(days=1), "la semana pasada"
+
+
+def _simular(pregunta: str, hoy: date) -> dict:
+    pasos = []
+
+    def usar(nombre, **kw):
+        res = ejecutar_herramienta(nombre, kw)
+        pasos.append({"herramienta": nombre, "parametros": kw, "resumen": _resumen_resultado(res), "resultado": res})
+        return res
+
+    cat = usar("catalogo")
+    if not cat.get("datos_hasta"):
+        return _sim_fin("### Sin datos\nNo hay ventas cargadas.", pasos)
+    ultimo = datetime.strptime(cat["datos_hasta"], "%Y-%m-%d").date()
+    suc = _detectar(pregunta, cat["sucursales"])
+    fam = _detectar(pregunta, cat["familias"])
+    q = _fold(pregunta)
+    filtros = {k: v for k, v in (("sucursal", suc), ("familia", fam)) if v}
+    titulo_suc = f" — {suc}" if suc else ""
+
+    if "compar" in q or "bajo" in q or "cayo" in q or ("ano pasado" in q and ("este ano" in q or "lleva" in q or "lo que va" in q)):
+        b0, b1 = date(ultimo.year, 1, 1), ultimo
+        try:
+            a0, a1 = b0.replace(year=b0.year - 1), b1.replace(year=b1.year - 1)
+        except ValueError:  # 29-feb
+            a0, a1 = b0.replace(year=b0.year - 1), b1.replace(year=b1.year - 1, day=28)
+        tot = usar("comparar_periodos", a_desde=str(a0), a_hasta=str(a1), b_desde=str(b0), b_hasta=str(b1),
+                   agrupar_por="familia", orden="caida", limite=12, **filtros)
+        prod = usar("comparar_periodos", a_desde=str(a0), a_hasta=str(a1), b_desde=str(b0), b_hasta=str(b1),
+                    agrupar_por="producto", orden="caida", limite=8, **filtros)
+        if "error" in tot:
+            return _sim_fin("### No se pudo comparar\n" + tot["error"], pasos)
+        filas = "\n".join(
+            f"| {r['grupo']} | {_clp(r['neto_a'])} | {_clp(r['neto_b'])} | {_clp(r['diferencia'])} | {_pct(r['variacion_pct'])} |"
+            for r in tot["filas"]
+        )
+        bajas = [r for r in prod.get("filas", []) if r["diferencia"] < 0][:5]
+        hall = "\n".join(f"- **{r['grupo']}**: {_clp(r['diferencia'])} ({_pct(r['variacion_pct'])})" for r in bajas) or "- Sin productos con baja."
+        md = f"""### Comparativo {a0.year} vs {b0.year}{titulo_suc}
+Del {a0:%d-%m} al {a1:%d-%m} de cada año: {b0.year} suma **{_clp(tot['total_neto_b'])}** contra **{_clp(tot['total_neto_a'])}** en {a0.year}, una diferencia de **{_clp(tot['diferencia'])}** ({_pct(tot['variacion_pct'])}).
+
+| Familia | {a0.year} | {b0.year} | Diferencia | Var. |
+|---|---:|---:|---:|---:|
+{filas}
+
+**Productos con mayor baja**
+{hall}
+
+A revisar: comparación del mismo rango de días; datos cargados hasta el {ultimo:%d-%m-%Y}."""
+        return _sim_fin(md, pasos)
+
+    d0, d1, etiqueta = _periodo(pregunta, hoy, ultimo)
+    agr = "familia" if suc else "sucursal"
+    res = usar("ventas", desde=str(d0), hasta=str(d1), agrupar_por=agr, limite=12, **filtros)
+    if "error" in res:
+        return _sim_fin("### No se pudo consultar\n" + res["error"], pasos)
+    tk = usar("ticket_promedio", desde=str(d0), hasta=str(d1), **filtros)
+    filas = "\n".join(
+        f"| {r['grupo']} | {_clp(r['neto'])} | {str(r['pct_del_total']).replace('.', ',')}% |"
+        for r in res.get("filas", [])
+    )
+    aviso = f"\n\nA revisar: hay ventas cargadas solo hasta el {ultimo:%d-%m-%Y}." if d1 > ultimo else ""
+    boletas_txt = _clp(tk.get("boletas", 0))[1:]
+    md = f"""### Ventas de {etiqueta}{titulo_suc}
+Del {d0:%d-%m-%Y} al {d1:%d-%m-%Y} se vendieron **{_clp(res['total_neto'])}** netos en {res['dias_con_ventas']} días con ventas. Ticket promedio: **{_clp(tk.get('ticket_promedio', 0))}** ({boletas_txt} boletas).
+
+| {agr.capitalize()} | Neto | % del total |
+|---|---:|---:|
+{filas}{aviso}"""
+    return _sim_fin(md, pasos)
+
+
+def _sim_fin(md: str, pasos: List[dict]) -> dict:
+    # Estimación de lo que costaría con la API real (≈4 caracteres por token).
+    datos = sum(len(json.dumps(p["resultado"], ensure_ascii=False, default=str)) for p in pasos)
+    base = 2600  # instrucciones + definición de herramientas
+    vueltas = max(1, len(pasos))
+    entrada = int(base * (vueltas + 1) + datos / 4 * 1.5)
+    salida = int(len(md) / 4) + 150 * vueltas
+    uso = {"input_tokens": entrada, "output_tokens": salida, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    nota = "\n\n---\n*Modo simulación: respuesta armada por reglas simples (sin IA) con los mismos datos que usaría Claude.*"
+    return {
+        "respuesta_md": md + nota,
+        "pasos": pasos,
+        "uso": uso,
+        "costo_usd": costo_usd(configuracion()["modelo"], uso),
+    }

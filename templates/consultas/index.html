@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block title %}Consultas IA{% endblock %}
+
+{% block content %}
+<style>
+  .cia-respuesta { background: #1f2124; border: 1px solid #3a3d42; border-radius: .5rem; padding: 1.25rem; color: #e9ecef; }
+  .cia-respuesta h1, .cia-respuesta h2, .cia-respuesta h3 { color: #fff; font-size: 1.25rem; margin-bottom: .75rem; }
+  .cia-respuesta table { width: 100%; margin: .75rem 0; font-size: .9rem; }
+  .cia-respuesta th, .cia-respuesta td { padding: .35rem .6rem; border-bottom: 1px solid #3a3d42; }
+  .cia-respuesta th { color: #adb5bd; font-weight: 600; }
+  .cia-respuesta td:not(:first-child), .cia-respuesta th:not(:first-child) { text-align: right; white-space: nowrap; }
+  .cia-respuesta hr { border-color: #555; }
+  .cia-ejemplo { cursor: pointer; }
+  .cia-hist-item { cursor: pointer; }
+  .cia-hist-item:hover { background: #2b2e33; }
+  .cia-meta { font-size: .8rem; color: #adb5bd; }
+</style>
+
+<div class="container-fluid" id="consultasApp"
+     data-url-preguntar="{{ url_for('consultas.preguntar') }}"
+     data-url-ver="{{ url_for('consultas.index') }}">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+    <div>
+      <h2 class="text-white mb-1"><i class="fas fa-comments text-danger me-2"></i>Consultas IA</h2>
+      <p class="text-muted mb-0 small">Pregunta en palabras simples sobre las ventas comerciales. Claude busca los datos (los mismos del dashboard) y arma un reporte.</p>
+    </div>
+    <div class="text-end small">
+      {% if simulacion %}
+        <span class="badge bg-warning text-dark">Modo simulación · sin costo</span>
+        <div class="text-muted mt-1">Sin clave de API: respuestas por reglas simples.</div>
+      {% else %}
+        <span class="badge bg-success">Claude · {{ modelo }}</span>
+        <div class="text-muted mt-1">Gasto del mes: USD {{ '%.2f'|format(gasto_mes) }} de {{ '%.2f'|format(tope_mes) }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if error_db %}
+  <div class="alert alert-warning py-2 small">No se pudo leer el historial: {{ error_db }}</div>
+  {% endif %}
+
+  <div class="row g-3">
+    <div class="col-lg-8">
+      <div class="card bg-dark border-secondary mb-3">
+        <div class="card-body">
+          <form id="formConsulta">
+            <textarea id="pregunta" class="form-control bg-secondary text-white border-0 mb-2" rows="3" maxlength="1500"
+                      placeholder="Ej.: Compara Esc.Militar del año pasado con lo que lleva este año y dime qué bajó y cuánto"></textarea>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <button type="submit" id="btnPreguntar" class="btn btn-danger"><i class="fas fa-paper-plane me-1"></i> Consultar</button>
+              <span class="text-muted small">Puede tardar entre 10 y 40 segundos.</span>
+            </div>
+          </form>
+          <div class="mt-3 d-flex flex-wrap gap-2">
+            {% for e in ejemplos %}
+            <span class="badge rounded-pill bg-secondary cia-ejemplo" title="Usar este ejemplo">{{ e }}</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div id="zonaRespuesta" class="d-none">
+        <div class="cia-meta mb-1" id="preguntaMostrada"></div>
+        <div class="cia-respuesta" id="respuesta"></div>
+        <div class="cia-meta mt-2" id="metaRespuesta"></div>
+        <details class="mt-2 text-white small" id="detallePasos">
+          <summary class="text-muted">Datos usados</summary>
+          <ol class="mt-2 mb-0" id="listaPasos"></ol>
+        </details>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card bg-dark border-secondary">
+        <div class="card-header text-white small">{{ 'Historial (todos los usuarios)' if ver_todos else 'Tus consultas' }}</div>
+        <div class="list-group list-group-flush" id="historial">
+          {% for h in historial %}
+          <div class="list-group-item bg-dark text-white border-secondary cia-hist-item" data-id="{{ h.id }}">
+            <div class="small text-truncate" title="{{ h.pregunta }}">{{ h.pregunta }}</div>
+            <div class="cia-meta">
+              {{ h.creado_at.strftime('%d-%m-%Y %H:%M') if h.creado_at else '' }}
+              {% if ver_todos %}· {{ h.usuario }}{% endif %}
+              {% if h.error %}· <span class="text-danger">error</span>{% elif h.simulacion %}· simulación{% else %}· USD {{ '%.3f'|format(h.costo_usd|float) }}{% endif %}
+            </div>
+          </div>
+          {% else %}
+          <div class="list-group-item bg-dark text-muted border-secondary small">Aún no hay consultas.</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="{{ url_for('static', filename='js/consultas.js') }}?v=1"></script>
+{% endblock %}

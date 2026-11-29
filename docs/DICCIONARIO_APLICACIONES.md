@@ -32,6 +32,7 @@
 20. [Fondos por Rendir (FxR)](#20-fondos-por-rendir-fxr)
 21. [Reportería](#21-reportería)
 22. [Fidelización](#22-fidelización)
+23. [Consultas IA](#23-consultas-ia)
 
 ---
 
@@ -548,3 +549,30 @@ El archivo queda en `uploads/reporteria/reporte_<id>.pdf`. El periodo en curso s
 ---
 
 *Al agregar un módulo: nueva sección en este índice + detalle (rutas, datos, reglas, archivos).*
+
+---
+
+## 23. Consultas IA
+
+**Para qué:** el directorio escribe una pregunta sobre ventas («¿cuánto vendimos la semana pasada?», «compara Esc.Militar año pasado vs este año, qué bajó») y Claude arma un reporte con cifras, tabla y hallazgos.
+
+| Pieza | Archivo |
+|-------|---------|
+| Rutas | `routes/consultas_routes.py` → `/consultas/`, `POST /consultas/preguntar`, `GET /consultas/<id>` |
+| Herramientas de datos | `utils/consultas_datos.py` (`catalogo`, `ventas`, `comparar_periodos`, `ticket_promedio`) |
+| Conversación con Claude | `utils/consultas_ia.py` (API Messages con tool use; modo simulación) |
+| Historial y gasto | `utils/consultas_db.py` → tabla `consultas_ia` (se crea sola) |
+| Pantalla | `templates/consultas/index.html`, `static/js/consultas.js` (markdown con marked + DOMPurify) |
+| Permiso | `consultas` (catálogo); superusuario lo tiene por `*`; asignar a `directorio` en Centro de Accesos |
+
+**Cómo funciona:** Claude **no** ve la base ni escribe SQL. Recibe la pregunta y 4 herramientas; la app ejecuta las que pida (solo lectura, sobre la caché del **resumen de ventas**: mismas cifras que el dashboard) y le devuelve resultados agregados (máx. 60 filas). Montos NETO sin IVA. Máx. 8 llamadas a herramientas por pregunta.
+
+**Modo simulación:** sin `ANTHROPIC_API_KEY` (o `CONSULTAS_SIMULAR=1`) responde con reglas simples usando las mismas herramientas; sin costo; muestra el costo estimado si fuera real.
+
+**Costos (precios 2026-11, `PRECIOS` en `consultas_ia.py`):** Sonnet 5.5 USD 2 / 10 por millón de tokens (entrada / salida). Pregunta típica ≈ 10–30 mil tokens de entrada y ≈ 1–3 mil de salida → ≈ USD 0,03–0,10. Se guarda tokens y costo de cada consulta.
+
+**Controles:** `CONSULTAS_TOPE_USD_MES` (default 30) y `CONSULTAS_MAX_DIA_USUARIO` (default 40). Cada usuario ve su historial; superusuario ve todos.
+
+**Créditos de API:** el plan Team incluye USD 20 por asiento Standard al mes (2 asientos = USD 40), sin acumulación. Se reclaman en claude.ai → Configuración de administración → Facturación → «API credits» → vincular la organización de la consola (requiere plan activo hace ≥ 7 días). La clave se crea en platform.claude.com → API keys y va en las variables de entorno de cPanel.
+
+**Agregar una herramienta:** definirla en `HERRAMIENTAS` (JSON Schema) y en `_FUNCIONES` de `consultas_datos.py`; devolver datos agregados y acotados.

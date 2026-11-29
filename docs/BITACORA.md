@@ -8,6 +8,11 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Consultas IA (fase 1)
+
+- Nuevo módulo **Consultas IA** (`/consultas`, permiso `consultas`): preguntas en lenguaje natural sobre ventas comerciales; Claude usa herramientas de solo lectura sobre el resumen de ventas y entrega un reporte.
+- Sin clave de API funciona en **modo simulación** (sin costo). Historial por usuario, costo por consulta, tope mensual y límite diario.
+
 ## 2026-11-29 — Ventas comercial: días cargados dos veces
 
 - Se encontraron 3 días cargados en dos archivos semanales (MUT 17-11-2024, Plaza Egaña 13-10-2025, Esc.Militar 24-05-2026): esas ventas salían al doble. Se quitó el día del archivo que no correspondía (respaldo y SQL en `QUERY_CAMBIOS_PRODUCCION.sql`).
