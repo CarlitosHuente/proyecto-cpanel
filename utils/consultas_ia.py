@@ -84,6 +84,7 @@ Reglas:
 - "Semana pasada" = lunes a domingo de la semana anterior a hoy. "Este año / lo que va del año" = desde el 1 de enero hasta el último día con datos.
 - Comparativos año contra año: compara el MISMO rango de días (ej. 1-ene al último día con datos de este año vs. el mismo rango del año anterior), salvo que pidan otra cosa. Indica los rangos usados.
 - Si el periodo pedido pasa del último día con datos, adviértelo (puede haber ventas sin cargar).
+- Revisa "dias_con_ventas" (y dias_con_ventas_a / _b al comparar). Si un periodo tiene notoriamente menos días con ventas que el otro o que los días del rango, advierte que pueden faltar archivos por subir y que la variación puede estar distorsionada; si es posible, compara también el promedio diario (neto / días con ventas).
 - Si piden algo que no está en estos datos (costos, márgenes, clientes, stock), dilo con claridad.
 - Para "qué bajó / qué subió" usa comparar_periodos agrupando por familia y luego por producto si aporta.
 
@@ -307,6 +308,15 @@ def _simular(pregunta: str, hoy: date) -> dict:
             for r in tot["filas"]
         )
         bajas = [r for r in prod.get("filas", []) if r["diferencia"] < 0][:5]
+        da, db = tot.get("dias_con_ventas_a", 0), tot.get("dias_con_ventas_b", 0)
+        aviso_dias = ""
+        if da and db and abs(da - db) > max(3, 0.05 * max(da, db)):
+            prom_a, prom_b = tot["total_neto_a"] / da, tot["total_neto_b"] / db
+            var_dia = (prom_b - prom_a) / prom_a * 100 if prom_a else None
+            aviso_dias = (
+                f"\n\n**Ojo:** {a0.year} tiene {da} días con ventas y {b0.year} solo {db}: pueden faltar archivos por subir "
+                f"y la variación total está distorsionada. Por día con ventas: {_clp(prom_a)} vs {_clp(prom_b)} ({_pct(var_dia)})."
+            )
         hall = "\n".join(f"- **{r['grupo']}**: {_clp(r['diferencia'])} ({_pct(r['variacion_pct'])})" for r in bajas) or "- Sin productos con baja."
         md = f"""### Comparativo {a0.year} vs {b0.year}{titulo_suc}
 Del {a0:%d-%m} al {a1:%d-%m} de cada año: {b0.year} suma **{_clp(tot['total_neto_b'])}** contra **{_clp(tot['total_neto_a'])}** en {a0.year}, una diferencia de **{_clp(tot['diferencia'])}** ({_pct(tot['variacion_pct'])}).
@@ -316,7 +326,7 @@ Del {a0:%d-%m} al {a1:%d-%m} de cada año: {b0.year} suma **{_clp(tot['total_net
 {filas}
 
 **Productos con mayor baja**
-{hall}
+{hall}{aviso_dias}
 
 A revisar: comparación del mismo rango de días; datos cargados hasta el {ultimo:%d-%m-%Y}."""
         return _sim_fin(md, pasos)
