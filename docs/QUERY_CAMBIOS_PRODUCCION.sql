@@ -904,3 +904,19 @@ UPDATE ventas_comercial SET sucursal = 'Viña del Mar' WHERE carga_id = 455 AND 
 -- DROP TABLE IF EXISTS ventas_comercial_resumen;
 -- DROP TABLE IF EXISTS ventas_comercial_boletas_dia;
 -- DROP TABLE IF EXISTS ventas_comercial_resumen_carga;
+
+
+-- [2026-11-29] [IA] [ventas_comercial — días cargados dos veces]
+-- Motivo: dos archivos semanales consecutivos traían el mismo día de borde (boletas repetidas
+-- en dos cargas → ventas del día al doble). Se quitó el día del archivo que no corresponde
+-- según la semana ISO del día. Ejecutado en producción (phpMyAdmin) con respaldo previo.
+-- Respaldo: tabla respaldo_ventas_duplicadas_20261129 (517 líneas).
+CREATE TABLE respaldo_ventas_duplicadas_20261129 AS SELECT * FROM ventas_comercial
+WHERE (carga_id = 334 AND fecha = '2024-11-17') OR (carga_id = 225 AND fecha = '2025-10-13') OR (carga_id = 366 AND fecha = '2026-05-24');
+DELETE FROM ventas_comercial WHERE carga_id = 334 AND fecha = '2024-11-17';  -- MUT, dom (sem 46) en archivo Sem 47: 434 líneas (idénticas a carga 331)
+DELETE FROM ventas_comercial WHERE carga_id = 225 AND fecha = '2025-10-13';  -- Plaza Egaña, lun (sem 42) en archivo Sem 41: 21 líneas (7 boletas, todas en carga 229)
+DELETE FROM ventas_comercial WHERE carga_id = 366 AND fecha = '2026-05-24';  -- Esc.Militar, dom (sem 21) en archivo Sem 22: 62 líneas (idénticas a carga 363)
+-- Después: resumen reconstruido para cargas 334, 225, 366. Verificación: 0 boletas en más de una carga.
+-- Rollback:
+-- INSERT INTO ventas_comercial SELECT * FROM respaldo_ventas_duplicadas_20261129;
+-- (luego Configuración → Ventas Comercial → Resumen de ventas → Reconstruir todo)

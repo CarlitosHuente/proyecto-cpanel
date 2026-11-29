@@ -96,6 +96,38 @@
     }
   });
 
+  function fmtFecha(iso) {
+    var p = String(iso || "").split("-");
+    return p.length === 3 ? p[2] + "-" + p[1] + "-" + p[0] : iso;
+  }
+
+  // Boletas del archivo nuevo que ya estaban en otra carga → esas ventas quedarían al doble.
+  async function revisarRepetidas(reporte) {
+    var conRep = reporte.filter(function (r) { return r.estado === "ok" && r.repetidas && r.repetidas.length; });
+    if (!conRep.length) return false;
+    var txt = "⚠ ATENCIÓN: boletas que YA estaban cargadas (esas ventas quedarían contadas dos veces):\n\n";
+    conRep.forEach(function (r) {
+      r.repetidas.forEach(function (x) {
+        var per = x.desde === x.hasta ? fmtFecha(x.desde) : fmtFecha(x.desde) + " al " + fmtFecha(x.hasta);
+        txt += "• " + r.archivo + ": " + x.boletas + " boletas del " + per + " ya están en la carga #" + x.carga_id + " (" + x.archivo + ")\n";
+      });
+    });
+    txt += "\n¿Quitar esas boletas de los archivos recién subidos?\n(Aceptar = quitarlas del archivo nuevo · Cancelar = dejarlas y revisar en el historial)";
+    if (!confirm(txt)) return false;
+    var res = [];
+    for (var i = 0; i < conRep.length; i++) {
+      try {
+        var resp = await fetch("/config/comercial/quitar-repetidas/" + conRep[i].carga_id, { method: "POST" });
+        var d = await resp.json();
+        res.push(conRep[i].archivo + ": " + (d.success ? d.lineas_quitadas + " líneas quitadas" : "error: " + d.error));
+      } catch (err) {
+        res.push(conRep[i].archivo + ": error " + err);
+      }
+    }
+    alert(res.join("\n"));
+    return true;
+  }
+
   form.addEventListener("submit", async function (e) {
     e.preventDefault();
     if (input.files.length === 0) return;
@@ -122,7 +154,8 @@
         }).join("\n");
       }
       alert(data.success ? msg : "Error: " + (data.error || msg || JSON.stringify(data)));
-      if (data.success) location.reload();
+      var quitadas = await revisarRepetidas(data.reporte || []);
+      if (data.success || quitadas) location.reload();
     } catch (err) {
       alert(err);
     } finally {

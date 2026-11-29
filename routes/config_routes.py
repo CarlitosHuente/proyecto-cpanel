@@ -1018,6 +1018,45 @@ def _resumen_tras_carga(cursor, carga_id):
             pass
 
 
+def _repetidas_tras_carga(cursor, carga_id):
+    """Boletas del archivo recién subido que ya estaban en otras cargas (solo aviso)."""
+    from utils.ventas_duplicados import boletas_repetidas
+
+    try:
+        return boletas_repetidas(cursor, carga_id)
+    except Exception as e:
+        print(f"⚠️ No se pudo revisar boletas repetidas de la carga {carga_id}: {e}")
+        return []
+
+
+@config_bp.route("/comercial/quitar-repetidas/<int:carga_id>", methods=["POST"])
+@login_requerido
+@permiso_modulo("agricola")
+def quitar_repetidas_carga_comercial(carga_id):
+    """Quita de esta carga las boletas que ya estaban cargadas en otra (ventas duplicadas)."""
+    from utils.ventas_duplicados import quitar_boletas_repetidas
+    from utils.ventas_resumen import asegurar_tablas, construir_resumen_carga
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            asegurar_tablas(cur)
+            cur.execute("SELECT 1 AS x FROM cargas_comercial WHERE carga_id = %s", (carga_id,))
+            if not cur.fetchone():
+                return jsonify({"success": False, "error": "La carga no existe."}), 404
+            lineas = quitar_boletas_repetidas(cur, carga_id)
+            construir_resumen_carga(cur, carga_id)
+        conn.commit()
+        from utils.sheet_cache import forzar_actualizacion
+        forzar_actualizacion("comercial")
+        return jsonify({"success": True, "lineas_quitadas": lineas})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        conn.close()
+
+
 @config_bp.route("/comercial/resumen/estado")
 @login_requerido
 @permiso_modulo("agricola")
@@ -1135,11 +1174,15 @@ def upload_comercial():
                     cursor, file_path, filename, "COMERCIAL", usuario_actual, sucursal_comercial=sucursal
                 )
                 _resumen_tras_carga(cursor, _cid)
+                repetidas = _repetidas_tras_carga(cursor, _cid)
                 # Cada archivo se guarda completo o no se guarda: antes un archivo que fallaba a
                 # mitad dejaba filas sueltas guardadas.
                 conn.commit()
                 alguna_ok = True
-                reporte.append({"archivo": filename, "sucursal": sucursal, "estado": "ok", "registros": n})
+                reporte.append({
+                    "archivo": filename, "sucursal": sucursal, "estado": "ok", "registros": n,
+                    "carga_id": _cid, "repetidas": repetidas,
+                })
             except Exception as e:
                 conn.rollback()
                 reporte.append({"archivo": filename, "estado": "error", "error": str(e)})

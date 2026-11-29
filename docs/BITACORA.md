@@ -8,6 +8,11 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Ventas comercial: días cargados dos veces
+
+- Se encontraron 3 días cargados en dos archivos semanales (MUT 17-11-2024, Plaza Egaña 13-10-2025, Esc.Militar 24-05-2026): esas ventas salían al doble. Se quitó el día del archivo que no correspondía (respaldo y SQL en `QUERY_CAMBIOS_PRODUCCION.sql`).
+- Al subir ventas, si el archivo trae boletas que ya estaban en otra carga, aparece un aviso con el detalle y la opción de quitarlas del archivo nuevo.
+
 ## 2026-11-29 — Resumen de ventas comerciales (dashboard más rápido)
 
 - El dashboard y Ventas leen un resumen por día, sucursal, familia y producto (~70 mil filas) en vez de las ~800 mil líneas cobradas. Antes, la primera consulta tras cada reinicio tardaba ~25 s.
