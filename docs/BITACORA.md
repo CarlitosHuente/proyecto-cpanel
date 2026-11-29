@@ -8,6 +8,15 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Ventas comercial: sucursal elegida al subir
+
+- Al elegir los archivos aparece una lista de sucursales por archivo, ya propuesta según el nombre. Si no se reconoce, hay que elegirla; sin sucursal no se carga. Así el nombre del archivo deja de crear sucursales nuevas («Esc.militar 1», «Ventasal09_10_vina»).
+- Nueva sucursal oficial **Viña del Mar** (alias VINA, VIÑA, VIÑA DEL MAR).
+- En las tablas de cargas se ve y se corrige la sucursal de cada carga (Guardar).
+- Si un archivo falla a mitad de la carga, ya no quedan filas sueltas guardadas.
+- `scripts/fix_sucursal_ventas_comercial.py` solo corrige cargas con nombres fuera de la lista oficial (no pisa cambios hechos a mano).
+- SQL para corregir las 3 cargas existentes: `QUERY_CAMBIOS_PRODUCCION.sql` (2026-11-29).
+
 ## 2026-11-29 — Seguridad y rendimiento (fase 1)
 
 **Seguridad**

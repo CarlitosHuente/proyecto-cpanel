@@ -181,6 +181,9 @@ Blueprint `contab` — `routes/contab_routes.py`.
 - Usuarios, roles/accesos, categorías, productos, anuncios, cargas, **notificaciones**.
 - **Notificaciones:** `/config/notificaciones` (permiso `config.notificaciones`). Destinatarios + envío automático (días/hora Chile) en `data/notificaciones_config.json` (por ahora solo `buk_alertas`). Cron: `GET|POST /config/notificaciones/cron` con `MAIL_SYNC_TOKEN` — **preferir 1×/día** a la hora configurada (no cada 15 min; ver resumen operativo §12). Envío vía `utils/mail_smtp.py` (`SMTP_*` o fallback `IMAP_*` de Arqueo).
 - **Import comercial:** `/config/comercial` (últimas 15 + upload); historial `/config/comercial/cargas`; revertir `POST …/revertir/<carga_id>` (CASCADE a `ventas_comercial`).
+- **Sucursal de cada archivo:** se elige en pantalla de la lista oficial `SUCURSALES_COMERCIAL` (`utils/ventas_excel_import.py`), precargada por `sugerir_sucursal_comercial` (formato «Sem. NN Sucursal» o alias dentro del nombre; `POST /config/comercial/sugerir-sucursal`). Sin sucursal válida el archivo no se carga. Cada archivo se guarda completo o nada (commit por archivo).
+- **Corregir sucursal de una carga:** columna Sucursal en ambas tablas de cargas → `POST /config/comercial/sucursal/<carga_id>` (solo valores oficiales; actualiza todas sus líneas e invalida caché). Nombres fuera de la lista se marcan «(revisar)»; `SUCURSALES_COMERCIAL_HISTORICAS` (Nunoa) se respetan sin marca.
+- **Sucursal nueva:** agregarla a `SUCURSALES_COMERCIAL` y, si los archivos la escriben distinto, a `SUCURSAL_ALIAS`. JS: `static/js/comercial_sucursal.js`; celda: `templates/config/_comercial_sucursal.html`.
 - Carga agrícola y utilidades asociadas en el mismo blueprint (`routes/config_routes.py`).
 - Tras import: invalidar caché (`forzar_actualizacion`) / `/refresh` con sesión.
 

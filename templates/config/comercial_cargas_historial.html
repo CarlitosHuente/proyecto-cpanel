@@ -6,6 +6,7 @@
 {% if q %}{{ url_for('config.historial_cargas_comercial', page=p, per=per_page, q=q) }}{% else %}{{ url_for('config.historial_cargas_comercial', page=p, per=per_page) }}{% endif %}
 {%- endmacro %}
 
+{% from "config/_comercial_sucursal.html" import celda_sucursal %}
 {% block content %}
 <div class="container mt-4">
     <h2 class="text-white mb-3">
@@ -52,6 +53,7 @@
                     <th>Fecha de carga</th>
                     <th>Archivo</th>
                     <th>Registros</th>
+                    <th>Sucursal</th>
                     <th>Usuario</th>
                     <th>Acción</th>
                 </tr>
@@ -63,6 +65,7 @@
                     <td>{{ carga.fecha_carga }}</td>
                     <td>{{ carga.nombre_archivo }}</td>
                     <td>{{ carga.registros_insertados }}</td>
+                    {{ celda_sucursal(carga, sucursales_oficiales, sucursales_historicas) }}
                     <td>{{ carga.usuario or '—' }}</td>
                     <td>
                         <button type="button" class="btn btn-sm btn-outline-danger btn-revertir-com"
@@ -73,7 +76,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="6" class="text-center text-muted">No hay cargas que coincidan.</td>
+                    <td colspan="7" class="text-center text-muted">No hay cargas que coincidan.</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -105,6 +108,7 @@
     {% endif %}
 </div>
 
+<script src="{{ url_for('static', filename='js/comercial_sucursal.js') }}?v=1"></script>
 <script>
     document.querySelectorAll('.btn-revertir-com').forEach(btn => {
         btn.addEventListener('click', async function() {

@@ -27,7 +27,29 @@ SUCURSAL_ALIAS = {
     "COCINA CIEGA I": "Cocina Ciega I",
     "COCINA CIEGA": "Cocina Ciega I",
     "MESA CHILENA": "Mesa Chilena",
+    "ESC MILITAR 1": "Esc.Militar",
+    "VINA": "Viña del Mar",
+    "VINA DEL MAR": "Viña del Mar",
+    "VINADELMAR": "Viña del Mar",
 }
+
+# Lista oficial de sucursales comerciales (lo que se elige al subir ventas y lo que
+# ven los filtros). Para agregar una sucursal nueva: sumarla aquí y, si el nombre de
+# archivo trae otra forma de escribirla, agregar el alias en SUCURSAL_ALIAS.
+SUCURSALES_COMERCIAL = [
+    "Costanera Center",
+    "Esc.Militar",
+    "MUT",
+    "Plaza Egaña",
+    "Viña del Mar",
+    "Pagina Web",
+    "Food Truck",
+    "Cocina Ciega I",
+    "Mesa Chilena",
+]
+
+# Nombres antiguos que se conservan tal cual en el historial (no se ofrecen para cargas nuevas).
+SUCURSALES_COMERCIAL_HISTORICAS = ["Nunoa"]
 
 COLUMNAS_NUMERICAS_VENTAS = [
     "PROPINA", "SUBTOTAL", "TOTAL", "CANTIDAD", "PRECIO", "PRECIO_LIS",
@@ -236,6 +258,23 @@ def _titulo_legible(nombre):
         else:
             out.append(p[:1].upper() + p[1:].lower() if len(p) > 1 else p.upper())
     return " ".join(out)
+
+
+def sugerir_sucursal_comercial(nombre_archivo):
+    """
+    Sucursal oficial (de SUCURSALES_COMERCIAL) que corresponde al nombre de archivo,
+    o None si no se reconoce. Primero el formato «Sem. NN Sucursal»; si no calza,
+    busca un alias como palabra dentro del nombre (ej. «Ventas_del_11_al_03_vina» → Viña del Mar).
+    """
+    _semana, raw = extraer_semana_y_sucursal_desde_archivo(nombre_archivo or "")
+    alias = _aplicar_alias_sucursal(raw)
+    if alias:
+        return alias
+    texto = " " + _normalizar_clave_sucursal(os.path.splitext(nombre_archivo or "")[0]) + " "
+    for clave in sorted(SUCURSAL_ALIAS, key=len, reverse=True):
+        if f" {clave} " in texto:
+            return SUCURSAL_ALIAS[clave]
+    return None
 
 
 def inferir_sucursal_comercial(nombre_archivo):

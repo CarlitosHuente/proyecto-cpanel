@@ -1,0 +1,27 @@
+{# Celda "Sucursal" de una carga comercial, con cambio en línea.
+   Uso: {% from "config/_comercial_sucursal.html" import celda_sucursal %}
+        {{ celda_sucursal(carga, sucursales_oficiales, sucursales_historicas) }}
+   JS: static/js/comercial_sucursal.js #}
+{% macro celda_sucursal(carga, oficiales, historicas) %}
+{% set actual = carga.sucursal if carga is mapping else none %}
+<td>
+  {% if actual is none %}
+    <span class="text-muted">—</span>
+  {% else %}
+    {% set revisar = actual not in oficiales and actual not in historicas %}
+    <div class="d-flex gap-1 align-items-center">
+      <select class="form-select form-select-sm bg-dark text-white sel-suc-carga {{ 'border-warning' if revisar else 'border-secondary' }}"
+              data-id="{{ carga.carga_id }}" data-actual="{{ actual }}" style="min-width: 150px;"
+              title="{{ 'Nombre fuera de la lista oficial: elige la sucursal correcta' if revisar else 'Sucursal de esta carga' }}">
+        {% if actual not in oficiales %}
+          <option value="{{ actual }}" selected disabled>{{ actual }}{{ ' (revisar)' if revisar else '' }}</option>
+        {% endif %}
+        {% for s in oficiales %}
+          <option value="{{ s }}" {{ 'selected' if s == actual else '' }}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <button type="button" class="btn btn-sm btn-warning btn-guardar-suc d-none" data-id="{{ carga.carga_id }}">Guardar</button>
+    </div>
+  {% endif %}
+</td>
+{% endmacro %}

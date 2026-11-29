@@ -878,3 +878,18 @@ ALTER TABLE fideliza_config ADD COLUMN correo_color VARCHAR(7) NULL;
 -- DROP TABLE IF EXISTS fideliza_cliente;
 -- DROP TABLE IF EXISTS fideliza_tag;
 
+
+-- [2026-11-29] [IA] [ventas_comercial.sucursal]
+-- Motivo: 3 cargas quedaron con el nombre del archivo como sucursal (antes de elegirla en pantalla).
+-- Solo cambia el nombre de la sucursal de esas cargas; no toca montos ni cantidades.
+-- Alternativa sin SQL: Configuración → Cargas comerciales → columna Sucursal → Guardar.
+-- Entorno: verificado con SELECT en producción (cargas 374, 454, 455; una sucursal por carga).
+-- SQL:
+UPDATE ventas_comercial SET sucursal = 'Esc.Militar'  WHERE carga_id = 374 AND sucursal = 'Esc.militar 1';
+UPDATE ventas_comercial SET sucursal = 'Viña del Mar' WHERE carga_id = 454 AND sucursal = 'Ventasal09_10_vina';
+UPDATE ventas_comercial SET sucursal = 'Viña del Mar' WHERE carga_id = 455 AND sucursal = 'Ventasdel11_al_03_vina';
+-- Esperado: 830, 364 y 2882 filas. Luego /refresh en la app.
+-- Rollback:
+-- UPDATE ventas_comercial SET sucursal = 'Esc.militar 1'          WHERE carga_id = 374;
+-- UPDATE ventas_comercial SET sucursal = 'Ventasal09_10_vina'     WHERE carga_id = 454;
+-- UPDATE ventas_comercial SET sucursal = 'Ventasdel11_al_03_vina' WHERE carga_id = 455;

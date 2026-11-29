@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Corrige columna ventas_comercial.sucursal para cargas ya existentes.
-Usa el mismo criterio que la carga de Excel (inferir_sucursal_comercial + nombre_archivo en cargas_comercial).
+Corrige ventas_comercial.sucursal en cargas cuya sucursal NO está en la lista oficial
+(utils/ventas_excel_import.SUCURSALES_COMERCIAL), reconociéndola por el nombre de archivo.
+No toca cargas que ya tienen una sucursal oficial (respeta los cambios hechos a mano en
+Configuración → Cargas comerciales). Las que no se reconocen se listan para corregirlas en pantalla.
 
 Uso (desde la raíz del proyecto, con .env y venv activo):
   python scripts/fix_sucursal_ventas_comercial.py          # aplica cambios
@@ -21,7 +23,11 @@ from utils.env_config import load_env
 load_env()
 
 from utils.db import get_db_connection
-from utils.ventas_excel_import import inferir_sucursal_comercial
+from utils.ventas_excel_import import (
+    SUCURSALES_COMERCIAL,
+    SUCURSALES_COMERCIAL_HISTORICAS,
+    sugerir_sucursal_comercial,
+)
 
 
 def main():
@@ -33,32 +39,31 @@ def main():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT carga_id, nombre_archivo FROM cargas_comercial ORDER BY carga_id"
+                """
+                SELECT c.carga_id, c.nombre_archivo,
+                       (SELECT v.sucursal FROM ventas_comercial v WHERE v.carga_id = c.carga_id LIMIT 1) AS sucursal
+                FROM cargas_comercial c ORDER BY c.carga_id
+                """
             )
             cargas = cur.fetchall()
         total_rows = 0
         for row in cargas:
             cid = row["carga_id"]
-            nombre = row["nombre_archivo"] or ""
-            nuevo = inferir_sucursal_comercial(nombre)
-            cur2 = conn.cursor()
-            cur2.execute(
-                "SELECT COUNT(*) AS n FROM ventas_comercial WHERE carga_id = %s AND sucursal <> %s",
-                (cid, nuevo),
-            )
-            diff = cur2.fetchone()["n"]
-            cur2.close()
-            if diff == 0:
+            actual = row["sucursal"]
+            if actual is None or actual in SUCURSALES_COMERCIAL or actual in SUCURSALES_COMERCIAL_HISTORICAS:
                 continue
-            print(f"carga_id={cid} archivo={nombre!r} -> sucursal={nuevo!r} (filas a actualizar: {diff})")
-            total_rows += diff
-            if not args.dry_run:
-                cur3 = conn.cursor()
+            nombre = row["nombre_archivo"] or ""
+            nuevo = sugerir_sucursal_comercial(nombre)
+            if not nuevo:
+                print(f"carga_id={cid} archivo={nombre!r} sucursal={actual!r}: NO RECONOCIDA, corregir en pantalla")
+                continue
+            print(f"carga_id={cid} archivo={nombre!r}: {actual!r} -> {nuevo!r}")
+            with conn.cursor() as cur3:
                 cur3.execute(
                     "UPDATE ventas_comercial SET sucursal = %s WHERE carga_id = %s",
                     (nuevo, cid),
                 )
-                cur3.close()
+                total_rows += cur3.rowcount
         if args.dry_run:
             conn.rollback()
         else:

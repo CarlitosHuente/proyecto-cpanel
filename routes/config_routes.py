@@ -13,7 +13,12 @@ from collections import defaultdict
 import pandas as pd
 import os
 from werkzeug.utils import secure_filename
-from utils.ventas_excel_import import ejecutar_carga_ventas, inferir_sucursal_comercial
+from utils.ventas_excel_import import (
+    SUCURSALES_COMERCIAL,
+    SUCURSALES_COMERCIAL_HISTORICAS,
+    ejecutar_carga_ventas,
+    sugerir_sucursal_comercial,
+)
 
 config_bp = Blueprint('config', __name__, url_prefix='/config')
 
@@ -912,16 +917,31 @@ def revertir_carga_agricola(carga_id):
 # GESTIÓN DE CARGA COMERCIAL (EXCEL -> ventas_comercial, una sucursal por archivo)
 # ==========================================
 
+# Sucursal de cada carga: una fila basta (todas las filas de una carga tienen la misma
+# sucursal) y usa el índice idx_vc_carga, así que es instantáneo aunque la tabla sea grande.
+_SQL_CARGAS_COMERCIAL = """
+    SELECT c.*,
+           (SELECT v.sucursal FROM ventas_comercial v WHERE v.carga_id = c.carga_id LIMIT 1) AS sucursal
+    FROM cargas_comercial c
+"""
+
+
 @config_bp.route("/comercial")
 @login_requerido
 @permiso_modulo("agricola")
 def gestion_comercial():
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM cargas_comercial ORDER BY fecha_carga DESC LIMIT 15")
+    cursor.execute(_SQL_CARGAS_COMERCIAL + " ORDER BY c.fecha_carga DESC LIMIT 15")
     cargas = cursor.fetchall()
     conn.close()
-    return render_template("config/comercial_upload.html", cargas=cargas, max_comercial=MAX_ARCHIVOS_COMERCIAL)
+    return render_template(
+        "config/comercial_upload.html",
+        cargas=cargas,
+        max_comercial=MAX_ARCHIVOS_COMERCIAL,
+        sucursales_oficiales=SUCURSALES_COMERCIAL,
+        sucursales_historicas=SUCURSALES_COMERCIAL_HISTORICAS,
+    )
 
 
 @config_bp.route("/comercial/cargas")
@@ -962,8 +982,9 @@ def historial_cargas_comercial():
         page = total_pages
 
     offset = (page - 1) * per
+    where_c = where_sql.replace("carga_id", "c.carga_id").replace("nombre_archivo", "c.nombre_archivo")
     cursor.execute(
-        f"SELECT * FROM cargas_comercial {where_sql} ORDER BY fecha_carga DESC LIMIT %s OFFSET %s",
+        f"{_SQL_CARGAS_COMERCIAL} {where_c} ORDER BY c.fecha_carga DESC LIMIT %s OFFSET %s",
         params + [per, offset],
     )
     cargas = cursor.fetchall()
@@ -977,7 +998,22 @@ def historial_cargas_comercial():
         total=total,
         total_pages=total_pages,
         q=q,
+        sucursales_oficiales=SUCURSALES_COMERCIAL,
+        sucursales_historicas=SUCURSALES_COMERCIAL_HISTORICAS,
     )
+
+
+@config_bp.route("/comercial/sugerir-sucursal", methods=["POST"])
+@login_requerido
+@permiso_modulo("agricola")
+def sugerir_sucursal_archivos():
+    """Sucursal oficial sugerida para cada nombre de archivo (precarga la lista al subir)."""
+    data = request.get_json(silent=True) or {}
+    nombres = [str(n) for n in (data.get("archivos") or [])][:MAX_ARCHIVOS_COMERCIAL]
+    return jsonify({
+        "sucursales": SUCURSALES_COMERCIAL,
+        "sugerencias": [{"archivo": n, "sucursal": sugerir_sucursal_comercial(n)} for n in nombres],
+    })
 
 
 @config_bp.route("/comercial/upload", methods=["POST"])
@@ -985,39 +1021,57 @@ def historial_cargas_comercial():
 @permiso_modulo("agricola")
 def upload_comercial():
     archivos = request.files.getlist("archivos_comercial")
-    archivos = [f for f in archivos if f and f.filename]
-    if not archivos:
+    # Sucursal elegida en pantalla, en el mismo orden que los archivos.
+    elegidas = request.form.getlist("sucursales")
+    pares = [(f, (elegidas[i] if i < len(elegidas) else "").strip())
+             for i, f in enumerate(archivos) if f and f.filename]
+    if not pares:
         return jsonify({"success": False, "error": "No se enviaron archivos."})
-    if len(archivos) > MAX_ARCHIVOS_COMERCIAL:
+    if len(pares) > MAX_ARCHIVOS_COMERCIAL:
         return jsonify({"success": False, "error": f"Máximo {MAX_ARCHIVOS_COMERCIAL} archivos por carga."})
 
     temp_dir = os.path.join(current_app.root_path, "uploads", "temp_comercial")
     os.makedirs(temp_dir, exist_ok=True)
     usuario_actual = session.get("usuario", "desconocido")
     reporte = []
+    alguna_ok = False
 
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
-        for file in archivos:
+        for file, sucursal in pares:
             filename = secure_filename(file.filename)
+            if not sucursal:
+                # Sin elección (pantalla antigua en caché): se intenta reconocer por el nombre.
+                sucursal = sugerir_sucursal_comercial(file.filename) or ""
+            if sucursal not in SUCURSALES_COMERCIAL:
+                reporte.append({
+                    "archivo": filename,
+                    "estado": "error",
+                    "error": "Elige la sucursal de la lista (no se reconoció en el nombre del archivo).",
+                })
+                continue
             file_path = os.path.join(temp_dir, filename)
             file.save(file_path)
             try:
-                sucursal = inferir_sucursal_comercial(filename)
                 n, _cid = ejecutar_carga_ventas(
                     cursor, file_path, filename, "COMERCIAL", usuario_actual, sucursal_comercial=sucursal
                 )
+                # Cada archivo se guarda completo o no se guarda: antes un archivo que fallaba a
+                # mitad dejaba filas sueltas guardadas.
+                conn.commit()
+                alguna_ok = True
                 reporte.append({"archivo": filename, "sucursal": sucursal, "estado": "ok", "registros": n})
             except Exception as e:
+                conn.rollback()
                 reporte.append({"archivo": filename, "estado": "error", "error": str(e)})
             finally:
                 if os.path.exists(file_path):
                     os.remove(file_path)
 
-        conn.commit()
-        from utils.sheet_cache import forzar_actualizacion
-        forzar_actualizacion("comercial")
+        if alguna_ok:
+            from utils.sheet_cache import forzar_actualizacion
+            forzar_actualizacion("comercial")
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)})
@@ -1030,6 +1084,34 @@ def upload_comercial():
         "mensaje": f"Comercial: OK {len(reporte) - len(errores)}, error {len(errores)}",
         "reporte": reporte,
     })
+
+
+@config_bp.route("/comercial/sucursal/<int:carga_id>", methods=["POST"])
+@login_requerido
+@permiso_modulo("agricola")
+def cambiar_sucursal_carga_comercial(carga_id):
+    """Corrige la sucursal de todas las líneas de una carga (sin tocar montos)."""
+    data = request.get_json(silent=True) or {}
+    sucursal = (data.get("sucursal") or "").strip()
+    if sucursal not in SUCURSALES_COMERCIAL:
+        return jsonify({"success": False, "error": "Sucursal no válida."}), 400
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE ventas_comercial SET sucursal = %s WHERE carga_id = %s",
+                (sucursal, carga_id),
+            )
+            filas = cur.rowcount
+        conn.commit()
+        from utils.sheet_cache import forzar_actualizacion
+        forzar_actualizacion("comercial")
+        return jsonify({"success": True, "filas": filas})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        conn.close()
 
 
 @config_bp.route("/comercial/revertir/<int:carga_id>", methods=["POST"])

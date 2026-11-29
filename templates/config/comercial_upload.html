@@ -2,6 +2,7 @@
 
 {% block title %}Importar Ventas Comercial{% endblock %}
 
+{% from "config/_comercial_sucursal.html" import celda_sucursal %}
 {% block content %}
 <div class="container mt-4">
     <h2 class="text-white mb-4">
@@ -17,10 +18,15 @@
 
     <div class="card bg-dark border-light mb-4">
         <div class="card-body">
-            <form id="uploadFormComercial" enctype="multipart/form-data">
+            <form id="uploadFormComercial" enctype="multipart/form-data"
+                  data-sucursales='{{ sucursales_oficiales|tojson }}'
+                  data-url-sugerir="{{ url_for('config.sugerir_sucursal_archivos') }}"
+                  data-url-upload="{{ url_for('config.upload_comercial') }}">
                 <div class="mb-3">
                     <input class="form-control bg-secondary text-white border-secondary" type="file" id="archivos_comercial" name="archivos_comercial" accept=".xlsx,.xls,.csv" multiple required>
+                    <small class="text-muted">Al elegir los archivos, indica la sucursal de cada uno (se propone según el nombre del archivo).</small>
                 </div>
+                <div id="sucursalesArchivos" class="mb-3"></div>
                 <button type="submit" class="btn btn-danger" id="btnUploadComercial">
                     <i class="fas fa-cloud-upload-alt me-2"></i> Procesar archivos
                 </button>
@@ -38,6 +44,7 @@
                     <th>Fecha de Carga</th>
                     <th>Archivo</th>
                     <th>Registros</th>
+                    <th>Sucursal</th>
                     <th>Usuario</th>
                     <th>Acción</th>
                 </tr>
@@ -49,6 +56,7 @@
                     <td>{{ carga.fecha_carga if carga is mapping else carga[1] }}</td>
                     <td>{{ carga.nombre_archivo if carga is mapping else carga[2] }}</td>
                     <td>{{ carga.registros_insertados if carga is mapping else carga[3] }}</td>
+                    {{ celda_sucursal(carga, sucursales_oficiales, sucursales_historicas) }}
                     <td>{{ carga.usuario if carga is mapping else carga[4] }}</td>
                     <td>
                         <button class="btn btn-sm btn-outline-danger btn-revertir-com" data-id="{{ carga.carga_id if carga is mapping else carga[0] }}">
@@ -58,7 +66,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="6" class="text-center text-muted">No hay cargas comerciales registradas.</td>
+                    <td colspan="7" class="text-center text-muted">No hay cargas comerciales registradas.</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -66,32 +74,8 @@
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/comercial_sucursal.js') }}?v=1"></script>
 <script>
-    document.getElementById('uploadFormComercial').addEventListener('submit', async function(e) {
-        e.preventDefault();
-        const inp = document.getElementById('archivos_comercial');
-        if (inp.files.length === 0) return;
-        const btn = document.getElementById('btnUploadComercial');
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Procesando...';
-        const fd = new FormData();
-        for (const f of inp.files) fd.append('archivos_comercial', f);
-        try {
-            const res = await fetch("{{ url_for('config.upload_comercial') }}", { method: 'POST', body: fd });
-            const data = await res.json();
-            let msg = data.mensaje || '';
-            if (data.reporte && data.reporte.length) {
-                msg += '\n' + data.reporte.map(r => r.archivo + ': ' + (r.estado === 'ok' ? r.registros + ' filas' : r.error)).join('\n');
-            }
-            alert(data.success ? msg : ('Error: ' + (data.error || JSON.stringify(data))));
-            if (data.success) location.reload();
-        } catch (err) {
-            alert(err);
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-cloud-upload-alt me-2"></i> Procesar archivos';
-        }
-    });
     document.querySelectorAll('.btn-revertir-com').forEach(btn => {
         btn.addEventListener('click', async function() {
             if (!confirm('¿Revertir esta carga comercial?')) return;
