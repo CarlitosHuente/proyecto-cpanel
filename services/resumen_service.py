@@ -4,7 +4,10 @@ MESES = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN",
          "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
 
 def fmt(n):
-    return f"${int(n):,}".replace(",", ".") if n != 0 else "$0"
+    # round(…, 4) antes de truncar: 240599.99999999 y 240600.00000001 son el mismo monto
+    # (ruido de decimales según el orden de la suma) y deben mostrarse igual.
+    v = round(float(n), 4)
+    return f"${int(v):,}".replace(",", ".") if v != 0 else "$0"
 
 def obtener_resumen_mensual_tabular(df, filtros):
     if filtros.get("sucursal") and filtros["sucursal"] != "TODAS":
@@ -38,7 +41,7 @@ def obtener_resumen_mensual_tabular(df, filtros):
         campo = "FAMILIA"
 
 
-    df["MES"] = df["FECHA"].dt.month
+    df = df.assign(MES=df["FECHA"].dt.month)  # assign: sin SettingWithCopyWarning (visto en stderr.log)
     etiquetas = sorted(df[campo].dropna().unique())
 
     tabla = []

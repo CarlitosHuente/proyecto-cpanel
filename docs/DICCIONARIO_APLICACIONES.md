@@ -371,6 +371,25 @@ Datos: `DATA_FABRICA_PAPAYA_IMPORT.sql` / `scripts/export_fabrica_papaya_sql.py`
 
 Si “no veo la última carga”: import + invalidación + `/refresh` logueado antes de depurar lógica.
 
+### Resumen de ventas comerciales (2026-11-29)
+
+`obtener_datos("comercial")` ya no lee las ~800 mil líneas cobradas: lee **`ventas_comercial_resumen`** (neto y cantidad por día, sucursal, familia y producto; ~70 mil filas). Columnas del DataFrame: `FECHA, DESCRIPCION, FAMILIA, CANTIDAD, SUCURSAL, NETO, SEMANA, AÑO` (sin `N_BOLETA`, `PRECIO`, etc.).
+
+| Tabla | Grano | Uso |
+|-------|-------|-----|
+| `ventas_comercial_resumen` | carga × día × sucursal × familia × producto | Dashboard, Ventas, Costeo, Histórico |
+| `ventas_comercial_boletas_dia` | carga × día × sucursal (`es_total=1`) y × familia (`es_total=0`) | Ticket promedio (`obtener_boletas_comercial`) |
+| `ventas_comercial_resumen_carga` | carga | Qué cargas tienen resumen y con qué `RESUMEN_VERSION` |
+
+- Se calcula con `procesar_neto_comercial_mismo_que_dashboard` (mismas reglas), carga por carga: `utils/ventas_resumen.py`.
+- Se arma al subir cada archivo; se borra al revertir; se actualiza al cambiar la sucursal de una carga.
+- **Respaldo automático:** si alguna carga no tiene resumen en la versión vigente, la caché vuelve a leer las líneas (`lineas_comercial_df`, mismo resultado, más lento).
+- **Si cambian las reglas de NETO/presentación:** subir `RESUMEN_VERSION` y luego Configuración → Ventas Comercial → Resumen de ventas → **Reconstruir todo**.
+- **Si se corrigen ventas directo en la base (phpMyAdmin):** el resumen no se entera → **Reconstruir todo** (o la carga afectada).
+- Excel «Detalle» de Ventas sigue saliendo línea por línea (lee las líneas del periodo pedido).
+- Pantallas que leen líneas con su propio SQL (no usan el resumen): Ventas por horario, Promos, Reportería PDF, export diagnóstico del dashboard.
+- Tablas: se crean solas (`CREATE TABLE IF NOT EXISTS`, una vez por proceso); DDL también en `QUERY_CAMBIOS_PRODUCCION.sql`.
+
 ---
 
 ## 19. Drive vía Apps Script (archivos / fotos)

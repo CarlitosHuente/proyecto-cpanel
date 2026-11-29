@@ -1003,6 +1003,80 @@ def historial_cargas_comercial():
     )
 
 
+def _resumen_tras_carga(cursor, carga_id):
+    """Resumen de ventas de la carga recién subida. Si falla, la carga igual se guarda:
+    el dashboard vuelve a leer las líneas hasta completar el resumen (Resumen de ventas)."""
+    from utils.ventas_resumen import borrar_resumen_carga, construir_resumen_carga
+
+    try:
+        construir_resumen_carga(cursor, carga_id)
+    except Exception as e:
+        print(f"⚠️ No se pudo armar el resumen de la carga {carga_id}: {e}")
+        try:
+            borrar_resumen_carga(cursor, carga_id)
+        except Exception:
+            pass
+
+
+@config_bp.route("/comercial/resumen/estado")
+@login_requerido
+@permiso_modulo("agricola")
+def estado_resumen_ventas():
+    """Cuántas cargas comerciales tienen su resumen de ventas al día."""
+    from utils.ventas_resumen import estado_resumen
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            est = estado_resumen(cur)
+            if request.args.get("todas"):
+                cur.execute("SELECT carga_id FROM cargas_comercial ORDER BY carga_id")
+                est["todas"] = [int(r["carga_id"]) for r in cur.fetchall()]
+        conn.commit()
+        return jsonify({"success": True, **est})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@config_bp.route("/comercial/resumen/reconstruir", methods=["POST"])
+@login_requerido
+@permiso_modulo("agricola")
+def reconstruir_resumen_ventas():
+    """(Re)arma el resumen de hasta 20 cargas por llamada (la pantalla llama en tandas)."""
+    from utils.ventas_resumen import construir_resumen_carga
+
+    data = request.get_json(silent=True) or {}
+    try:
+        ids = [int(x) for x in (data.get("cargas") or [])][:20]
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Lista de cargas inválida."}), 400
+    if not ids:
+        return jsonify({"success": False, "error": "Sin cargas."}), 400
+
+    hechas, errores = [], []
+    conn = get_db_connection()
+    try:
+        for cid in ids:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1 AS x FROM cargas_comercial WHERE carga_id = %s", (cid,))
+                    if not cur.fetchone():
+                        continue
+                    hechas.append(construir_resumen_carga(cur, cid))
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                errores.append({"carga_id": cid, "error": str(e)})
+    finally:
+        conn.close()
+    if hechas:
+        from utils.sheet_cache import forzar_actualizacion
+        forzar_actualizacion("comercial")
+    return jsonify({"success": not errores, "hechas": hechas, "errores": errores})
+
+
 @config_bp.route("/comercial/sugerir-sucursal", methods=["POST"])
 @login_requerido
 @permiso_modulo("agricola")
@@ -1039,6 +1113,9 @@ def upload_comercial():
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
+        from utils.ventas_resumen import asegurar_tablas
+
+        asegurar_tablas(cursor)  # antes de insertar (el CREATE hace commit implícito)
         for file, sucursal in pares:
             filename = secure_filename(file.filename)
             if not sucursal:
@@ -1057,6 +1134,7 @@ def upload_comercial():
                 n, _cid = ejecutar_carga_ventas(
                     cursor, file_path, filename, "COMERCIAL", usuario_actual, sucursal_comercial=sucursal
                 )
+                _resumen_tras_carga(cursor, _cid)
                 # Cada archivo se guarda completo o no se guarda: antes un archivo que fallaba a
                 # mitad dejaba filas sueltas guardadas.
                 conn.commit()
@@ -1119,11 +1197,17 @@ def cambiar_sucursal_carga_comercial(carga_id):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            from utils.ventas_resumen import asegurar_tablas
+
+            asegurar_tablas(cur)
             cur.execute(
                 "UPDATE ventas_comercial SET sucursal = %s WHERE carga_id = %s",
                 (sucursal, carga_id),
             )
             filas = cur.rowcount
+            from utils.ventas_resumen import cambiar_sucursal_resumen
+
+            cambiar_sucursal_resumen(cur, carga_id, sucursal)
         conn.commit()
         from utils.sheet_cache import forzar_actualizacion
         forzar_actualizacion("comercial")
@@ -1142,7 +1226,11 @@ def revertir_carga_comercial(carga_id):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            from utils.ventas_resumen import asegurar_tablas, borrar_resumen_carga
+
+            asegurar_tablas(cur)
             cur.execute("DELETE FROM cargas_comercial WHERE carga_id = %s", (carga_id,))
+            borrar_resumen_carga(cur, carga_id)
         conn.commit()
         from utils.sheet_cache import forzar_actualizacion
         forzar_actualizacion("comercial")

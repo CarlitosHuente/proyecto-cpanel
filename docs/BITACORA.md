@@ -8,6 +8,16 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Resumen de ventas comerciales (dashboard más rápido)
+
+- El dashboard y Ventas leen un resumen por día, sucursal, familia y producto (~70 mil filas) en vez de las ~800 mil líneas cobradas. Antes, la primera consulta tras cada reinicio tardaba ~25 s.
+- Ticket promedio desde boletas por día (los números de boleta son únicos: mismo resultado).
+- Se arma solo al subir archivos; tarjeta «Resumen de ventas» en Configuración → Ventas Comercial para completarlo o reconstruirlo.
+- Si falta resumen en alguna carga, se usan las líneas como antes (respaldo automático).
+- Excel «Detalle» de Ventas sigue saliendo línea por línea.
+- Resumen mensual de Ventas: un monto justo en el límite (ej. 240.599,99999) ya no se trunca a un peso menos por ruido de decimales.
+- Prueba: 236 respuestas de Dashboard/Ventas/Histórico/Excel idénticas con datos sintéticos (todas las reglas de NETO).
+
 ## 2026-11-29 — Ventas comercial: sucursal elegida al subir
 
 - Al elegir los archivos aparece una lista de sucursales por archivo, ya propuesta según el nombre. Si no se reconoce, hay que elegirla; sin sucursal no se carga. Así el nombre del archivo deja de crear sucursales nuevas («Esc.militar 1», «Ventasal09_10_vina»).

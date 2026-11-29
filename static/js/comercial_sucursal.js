@@ -198,3 +198,81 @@
     }
   });
 })();
+
+/* Resumen de ventas: estado y (re)construcción en tandas. */
+(function () {
+  "use strict";
+  var card = document.getElementById("cardResumenVentas");
+  if (!card) return;
+  var txt = document.getElementById("estadoResumenVentas");
+  var btnCompletar = document.getElementById("btnCompletarResumen");
+  var btnTodo = document.getElementById("btnReconstruirResumen");
+  var prog = document.getElementById("progresoResumen");
+  var barra = prog.querySelector(".progress-bar");
+  var ocupado = false;
+
+  async function estado(todas) {
+    var res = await fetch(card.dataset.urlEstado + (todas ? "?todas=1" : ""));
+    return res.json();
+  }
+
+  function pintar(e) {
+    if (!e.success) {
+      txt.innerHTML = '<span class="text-danger">No se pudo consultar: ' + (e.error || "error") + "</span>";
+      return;
+    }
+    var listas = e.cargas - e.pendientes.length;
+    if (e.completo) {
+      txt.innerHTML = '<span class="text-success"><i class="fas fa-check me-1"></i>Al día</span> · ' + e.cargas + " cargas con resumen.";
+      btnCompletar.classList.add("d-none");
+    } else {
+      txt.innerHTML = '<span class="text-warning"><i class="fas fa-exclamation-triangle me-1"></i>Incompleto</span> · ' +
+        listas + " de " + e.cargas + " cargas con resumen. Mientras falte, el dashboard usa las líneas (más lento).";
+      btnCompletar.classList.remove("d-none");
+    }
+  }
+
+  async function procesar(ids) {
+    if (ocupado || !ids.length) return;
+    ocupado = true;
+    btnCompletar.disabled = btnTodo.disabled = true;
+    prog.classList.remove("d-none");
+    var errores = [];
+    for (var i = 0; i < ids.length; i += 10) {
+      var lote = ids.slice(i, i + 10);
+      try {
+        var res = await fetch(card.dataset.urlReconstruir, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cargas: lote }),
+        });
+        var d = await res.json();
+        (d.errores || []).forEach(function (x) { errores.push("#" + x.carga_id + ": " + x.error); });
+      } catch (err) {
+        errores.push(String(err));
+      }
+      var pct = Math.round(Math.min(i + 10, ids.length) * 100 / ids.length);
+      barra.style.width = pct + "%";
+      txt.textContent = "Armando resumen… " + Math.min(i + 10, ids.length) + " de " + ids.length + " cargas";
+    }
+    prog.classList.add("d-none");
+    btnCompletar.disabled = btnTodo.disabled = false;
+    ocupado = false;
+    pintar(await estado());
+    if (errores.length) alert("Algunas cargas no se pudieron resumir:\n" + errores.slice(0, 10).join("\n"));
+  }
+
+  btnCompletar.addEventListener("click", async function () {
+    var e = await estado();
+    if (e.success) procesar(e.pendientes);
+  });
+  btnTodo.addEventListener("click", async function () {
+    if (!confirm("¿Reconstruir el resumen de TODAS las cargas? Úsalo si se corrigieron ventas directo en la base. Toma unos minutos.")) return;
+    var e = await estado(true);
+    if (e.success) procesar(e.todas || []);
+  });
+
+  estado().then(pintar).catch(function (err) {
+    txt.innerHTML = '<span class="text-danger">No se pudo consultar: ' + err + "</span>";
+  });
+})();

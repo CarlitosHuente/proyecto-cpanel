@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 _ultima_actualizacion = {}
 _cache = {}
+_boletas = {}  # empresa -> DataFrame de boletas por día (solo con resumen de ventas)
 
 try:
     _PANDAS_COW = int(pd.__version__.split(".")[0]) >= 3
@@ -95,6 +96,7 @@ def _fecha_chile(ts):
 
 def _olvidar_memoria(empresa):
     _cache.pop(empresa, None)
+    _boletas.pop(empresa, None)
     _cache_stamp.pop(empresa, None)
 
 
@@ -330,21 +332,116 @@ def _compactar_textos(df):
     return df
 
 
-def _filas_mysql(sql):
-    """Ejecuta ``sql`` y devuelve un DataFrame (tuplas en vez de dicts: menos memoria al leer)."""
-    conn = get_db_connection()
-    try:
-        cursor = conn.cursor(pymysql.cursors.Cursor)
-        cursor.execute(sql)
-        columnas = [d[0] for d in cursor.description]
-        filas = cursor.fetchall()
-    finally:
-        conn.close()
+def _filas_mysql(sql, params=None, cursor=None):
+    """Ejecuta ``sql`` y devuelve un DataFrame (tuplas en vez de dicts: menos memoria al leer).
+
+    cursor: si se pasa, consulta en SU conexión/transacción (ve filas aún sin commit).
+    """
+    if cursor is not None:
+        cur = cursor.connection.cursor(pymysql.cursors.Cursor)
+        try:
+            cur.execute(sql, params)
+            columnas = [d[0] for d in cur.description]
+            filas = cur.fetchall()
+        finally:
+            cur.close()
+    else:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor(pymysql.cursors.Cursor)
+            cur.execute(sql, params)
+            columnas = [d[0] for d in cur.description]
+            filas = cur.fetchall()
+        finally:
+            conn.close()
     if not filas:
         return pd.DataFrame(columns=columnas)
     df = pd.DataFrame.from_records(filas, columns=columnas)
     del filas
     return _compactar_textos(df)
+
+
+_COLS_COMERCIAL_VACIO = ["FECHA", "DESCRIPCION", "NETO", "CANTIDAD", "SUCURSAL", "FAMILIA", "AÑO", "SEMANA", "N_BOLETA"]
+
+
+def lineas_comercial_df(where_extra="", params=None, cursor=None):
+    """
+    Líneas cobradas de ``ventas_comercial`` con NETO y presentación del dashboard
+    (una fila por línea, con N_BOLETA, PRECIO, etc.).
+
+    where_extra: condición adicional («AND fecha BETWEEN %s AND %s», «AND carga_id = %s»).
+    Lo usan: la caché cuando no hay resumen completo, el resumen por carga
+    (utils/ventas_resumen.py) y la descarga Excel de detalle.
+    """
+    cols_out = _COLS_COMERCIAL_VACIO
+    df = _filas_mysql(SQL_VENTAS_COMERCIAL_LINEAS + (where_extra or ""), params, cursor=cursor)
+    if df.empty:
+        return pd.DataFrame(columns=cols_out)
+    df.columns = df.columns.str.strip().str.upper()
+    df.rename(columns={
+        "DES_ARTICU": "DESCRIPCION",
+        "RUBRO": "FAMILIA",
+        "N_COMP": "N_BOLETA",
+    }, inplace=True)
+    df = procesar_neto_comercial_mismo_que_dashboard(df, diagnostico=False)
+    if df.empty:
+        return pd.DataFrame(columns=cols_out)
+    if "FAMILIA" not in df.columns:
+        df["FAMILIA"] = "SIN FAMILIA"
+    df["FECHA"] = pd.to_datetime(df["FECHA"], errors="coerce")
+    df = df.dropna(subset=["FECHA", "DESCRIPCION"])
+    df["SEMANA"] = df["FECHA"].dt.isocalendar().week
+    df["AÑO"] = df["FECHA"].dt.year
+    # Decimal de MySQL -> float: ~3x menos RAM; quien las usa ya hace to_numeric.
+    for col in ("PRECIO", "PRECIO_LIS", "SUB_RENGL"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return _compactar_textos(df)
+
+
+def lineas_comercial_para_export(desde=None, hasta=None, semana=None, año=None):
+    """Líneas del periodo pedido (descarga Excel «Detalle»); el filtro exacto lo aplica filtrar_dataframe."""
+    if desde and hasta:
+        d = pd.to_datetime(desde, errors="coerce")
+        h = pd.to_datetime(hasta, errors="coerce")
+        if pd.isna(d) or pd.isna(h):
+            return pd.DataFrame(columns=_COLS_COMERCIAL_VACIO)
+        return lineas_comercial_df(" AND fecha BETWEEN %s AND %s", (d.date(), h.date()))
+    if semana and año:
+        try:
+            a = int(año)
+        except (TypeError, ValueError):
+            return pd.DataFrame(columns=_COLS_COMERCIAL_VACIO)
+        return lineas_comercial_df(" AND fecha BETWEEN %s AND %s", (f"{a}-01-01", f"{a}-12-31"))
+    return lineas_comercial_df()
+
+
+def obtener_boletas_comercial():
+    """
+    Boletas por día (ticket promedio) cuando la caché comercial viene del resumen;
+    None si la caché trae líneas (entonces el ticket se calcula con N_BOLETA).
+    """
+    df = obtener_datos("comercial", copiar=False)
+    if "N_BOLETA" in df.columns:
+        return None
+    b = _boletas.get("comercial")
+    if b is None:  # p. ej. caché leída de disco (CACHE_DISCO_BD=1): se lee el resumen de boletas
+        try:
+            from utils.ventas_resumen import cargar_desde_resumen
+
+            conn = get_db_connection()
+            try:
+                res = cargar_desde_resumen(conn)
+            finally:
+                conn.close()
+            b = res[1] if res is not None else None
+        except Exception as e:
+            print(f"⚠️ No se pudo leer el resumen de boletas: {e}")
+            b = None
+        if b is not None:
+            _boletas["comercial"] = b
+    return b
+
 
 
 def _mask_articulo_despacho_web_sin_iva(df):
@@ -621,33 +718,27 @@ def _cargar_desde_fuente(empresa, raise_errors=False):
                 return pd.DataFrame(columns=["FECHA", "DESCRIPCION", "NETO", "CANTIDAD", "SUCURSAL", "FAMILIA", "AÑO", "SEMANA"])
 
         elif empresa == "comercial":
-            cols_out = ["FECHA", "DESCRIPCION", "NETO", "CANTIDAD", "SUCURSAL", "FAMILIA", "AÑO", "SEMANA", "N_BOLETA"]
+            cols_out = _COLS_COMERCIAL_VACIO
             try:
-                df = _filas_mysql(SQL_VENTAS_COMERCIAL_LINEAS)
-                if df.empty:
-                    df = pd.DataFrame(columns=cols_out)
+                df = None
+                _boletas.pop(empresa, None)
+                try:
+                    from utils.ventas_resumen import cargar_desde_resumen
+
+                    conn_r = get_db_connection()
+                    try:
+                        desde_resumen = cargar_desde_resumen(conn_r)
+                    finally:
+                        conn_r.close()
+                except Exception as e_res:  # resumen con problemas → líneas (mismo resultado)
+                    print(f"⚠️ Resumen de ventas no disponible, se usan las líneas: {e_res}")
+                    desde_resumen = None
+                if desde_resumen is not None:
+                    df, boletas = desde_resumen
+                    if not df.empty:
+                        _boletas[empresa] = boletas
                 else:
-                    df.columns = df.columns.str.strip().str.upper()
-                    df.rename(columns={
-                        "DES_ARTICU": "DESCRIPCION",
-                        "RUBRO": "FAMILIA",
-                        "N_COMP": "N_BOLETA",
-                    }, inplace=True)
-                    df = procesar_neto_comercial_mismo_que_dashboard(df, diagnostico=False)
-                    if df.empty:
-                        df = pd.DataFrame(columns=cols_out)
-                    else:
-                        if "FAMILIA" not in df.columns:
-                            df["FAMILIA"] = "SIN FAMILIA"
-                        df["FECHA"] = pd.to_datetime(df["FECHA"], errors="coerce")
-                        df = df.dropna(subset=["FECHA", "DESCRIPCION"])
-                        df["SEMANA"] = df["FECHA"].dt.isocalendar().week
-                        df["AÑO"] = df["FECHA"].dt.year
-                        # Decimal de MySQL -> float: ~3x menos RAM; quien las usa ya hace to_numeric.
-                        for col in ("PRECIO", "PRECIO_LIS", "SUB_RENGL"):
-                            if col in df.columns:
-                                df[col] = pd.to_numeric(df[col], errors="coerce")
-                        df = _compactar_textos(df)
+                    df = lineas_comercial_df()
             except Exception as e:
                 print(f"❌ Error crítico procesando '{empresa}' (DB): {e}")
                 if raise_errors:

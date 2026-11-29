@@ -191,6 +191,13 @@ def descargar_excel():
     output = io.BytesIO()
 
     if tab == "detalle":
+        if empresa == "comercial":
+            from utils.sheet_cache import lineas_comercial_para_export, obtener_boletas_comercial
+
+            if obtener_boletas_comercial() is not None:
+                # La caché viene del resumen de ventas: el Excel de detalle sigue saliendo
+                # línea por línea (boleta, precio…), leyendo solo el periodo pedido.
+                df = lineas_comercial_para_export(desde=desde, hasta=hasta, semana=semana, año=año)
         df_filtrado = filtrar_dataframe(df, filtro_por, valor, sucursal, semana, año, desde, hasta)
         if df_filtrado.empty:
             return "No hay datos para exportar", 204

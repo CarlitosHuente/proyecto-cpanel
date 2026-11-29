@@ -23,6 +23,7 @@ from utils.env_config import load_env
 load_env()
 
 from utils.db import get_db_connection
+from utils.ventas_resumen import asegurar_tablas, cambiar_sucursal_resumen
 from utils.ventas_excel_import import (
     SUCURSALES_COMERCIAL,
     SUCURSALES_COMERCIAL_HISTORICAS,
@@ -38,6 +39,7 @@ def main():
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            asegurar_tablas(cur)  # antes de cualquier UPDATE (el CREATE hace commit implícito; --dry-run seguro)
             cur.execute(
                 """
                 SELECT c.carga_id, c.nombre_archivo,
@@ -64,6 +66,7 @@ def main():
                     (nuevo, cid),
                 )
                 total_rows += cur3.rowcount
+                cambiar_sucursal_resumen(cur3, cid, nuevo)
         if args.dry_run:
             conn.rollback()
         else:

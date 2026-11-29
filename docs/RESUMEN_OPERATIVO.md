@@ -102,7 +102,7 @@ Variables habituales: ver `.env.example` (`DB_*`, `SECRET_KEY`, `BUK_*`, `IMAP_*
 - App Flask + MySQL remoto; reinicio WSGI/Passenger tras deploy.
 - Variables en Application Environment de cPanel (no versionar secretos).
 - `SECRET_KEY`: opcional en env; si falta, se crea `instance/flask_secret_key` (gitignored). Tras rotar clave → re-login.
-- Latencia: tablas grandes (`ventas_comercial` ~550k filas) → CPU/I/O; hay endpoints livianos y caché (ver diccionario § Cachés).
+- Latencia: `ventas_comercial` tiene ~800 mil líneas; el dashboard usa el **resumen de ventas** (~70 mil filas, diccionario § 18). Consultas nuevas sobre ventas: preferir el resumen o filtrar por `fecha` (índice `idx_vc_fecha`).
 - Binarios pesados (`.xlsx`/PDF de prueba) en `docs/`: preferir no versionar si no son necesarios; sí versionar SQL y estos tres markdown.
 - App en hosting: directorio del dominio `datoshuente.com` (código Flask + Passenger). SQL vía phpMyAdmin; deps/reinicio desde la app Python de cPanel cuando aplique.
 

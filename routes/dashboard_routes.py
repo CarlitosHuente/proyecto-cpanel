@@ -3,12 +3,14 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, session, redirect, url_for, request, jsonify, send_file
 from utils.sheet_cache import (
+    obtener_boletas_comercial,
     obtener_datos,
     forzar_actualizacion,
     obtener_fecha_actualizacion,
     obtener_dataframe_comercial_export_diagnostico,
 )
 from utils.filters import filtrar_dataframe
+from utils.ventas_resumen import boletas_para_filtro, ticket_promedio
 from utils.auth import login_requerido, permiso_modulo, permiso_alguno
 from utils.db import get_db_connection
 from services.ventas_horario_service import calcular_ventas_horario, listar_sucursales_horario
@@ -32,6 +34,26 @@ def _ticket_promedio_desde_df(df_slice: pd.DataFrame) -> int:
     if por_doc.empty:
         return 0
     return int(por_doc.mean())
+
+
+def _ticket(df_slice, boletas, familia, sucursal, filtro):
+    """
+    Ticket promedio del mismo recorte que df_slice.
+    Con resumen de ventas (boletas no es None) se calcula desde las boletas por día con los
+    mismos filtros (`filtro`: semana/año/desde/hasta); si no, agrupando líneas por N_BOLETA.
+    """
+    if boletas is None:
+        return _ticket_promedio_desde_df(df_slice)
+    if filtro is None:
+        return 0
+    b = filtrar_dataframe(
+        boletas_para_filtro(boletas, familia),
+        tipo="FAMILIA",
+        valor=familia or "TODOS",
+        sucursal=sucursal,
+        **filtro,
+    )
+    return ticket_promedio(b)
 
 
 dashboard_bp = Blueprint('dashboard', __name__)
@@ -99,6 +121,9 @@ def api_dashboard_data():
     familia = request.args.get("familia")
 
     df = obtener_datos(empresa, copiar=False)
+    boletas = obtener_boletas_comercial() if empresa == "comercial" else None
+    filtro_actual = {"semana": semana, "año": año, "desde": desde, "hasta": hasta}
+    filtro_ant = None  # mismo criterio que df_ant (None = sin periodo anterior)
 
     df_filtrado = filtrar_dataframe(
         df,
@@ -149,6 +174,7 @@ def api_dashboard_data():
             desde_ant = (desde_dt - pd.Timedelta(days=364)).strftime("%Y-%m-%d")
             hasta_ant = (hasta_dt - pd.Timedelta(days=364)).strftime("%Y-%m-%d")
             
+            filtro_ant = {"semana": None, "año": None, "desde": desde_ant, "hasta": hasta_ant}
             df_ant = filtrar_dataframe(df, tipo="FAMILIA", valor=familia or "TODOS", sucursal=sucursal, semana=None, año=None, desde=desde_ant, hasta=hasta_ant)
             total_neto_anterior = int(df_ant["NETO"].sum()) if not df_ant.empty else 0
             cantidad_anterior = int(df_ant["CANTIDAD"].sum()) if not df_ant.empty else 0
@@ -159,6 +185,7 @@ def api_dashboard_data():
         elif año and semana:
             año_referencia = int(año)
             año_ant_str = str(año_referencia - 1)
+            filtro_ant = {"semana": semana, "año": año_ant_str, "desde": None, "hasta": None}
             df_ant = filtrar_dataframe(df, tipo="FAMILIA", valor=familia or "TODOS", sucursal=sucursal, semana=semana, año=año_ant_str, desde=None, hasta=None)
             total_neto_anterior = int(df_ant["NETO"].sum()) if not df_ant.empty else 0
             cantidad_anterior = int(df_ant["CANTIDAD"].sum()) if not df_ant.empty else 0
@@ -169,6 +196,7 @@ def api_dashboard_data():
         elif año:
             año_referencia = int(año)
             año_ant_str = str(año_referencia - 1)
+            filtro_ant = {"semana": None, "año": año_ant_str, "desde": None, "hasta": None}
             df_ant = filtrar_dataframe(df, tipo="FAMILIA", valor=familia or "TODOS", sucursal=sucursal, semana=None, año=año_ant_str, desde=None, hasta=None)
             total_neto_anterior = int(df_ant["NETO"].sum()) if not df_ant.empty else 0
             cantidad_anterior = int(df_ant["CANTIDAD"].sum()) if not df_ant.empty else 0
@@ -207,8 +235,8 @@ def api_dashboard_data():
     empanadas_actual = int(df_filtrado[df_filtrado["FAMILIA"].astype(str).str.contains("EMPANADA", case=False, na=False)]["CANTIDAD"].sum()) if not df_filtrado.empty else 0
     empanadas_anterior = int(df_ant[df_ant["FAMILIA"].astype(str).str.contains("EMPANADA", case=False, na=False)]["CANTIDAD"].sum()) if not df_ant.empty else 0
 
-    ticket_promedio_actual = _ticket_promedio_desde_df(df_filtrado)
-    ticket_promedio_anterior = _ticket_promedio_desde_df(df_ant)
+    ticket_promedio_actual = _ticket(df_filtrado, boletas, familia, sucursal, filtro_actual)
+    ticket_promedio_anterior = _ticket(df_ant, boletas, familia, sucursal, filtro_ant)
 
     semana_consultada = int(semana) if semana else pd.Timestamp.now().isocalendar()[1]
     rango_semanas = list(range(max(1, semana_consultada - 7), min(54, semana_consultada + 8)))
@@ -232,19 +260,39 @@ def api_dashboard_data():
             sem_hist = pd.to_numeric(df_hist["SEMANA"], errors="coerce").fillna(-1).astype(int)
             anio_hist = pd.to_numeric(df_hist["AÑO"], errors="coerce").fillna(-1).astype(int)
             df_hist_lineas = df_hist.assign(_SEM=sem_hist, _ANIO=anio_hist)
+            ticket_sem = None  # con resumen: ticket por (año, semana) desde boletas por día
+            if boletas is not None:
+                b_hist = filtrar_dataframe(
+                    boletas_para_filtro(boletas, familia), tipo="FAMILIA", valor=familia or "TODOS",
+                    sucursal=sucursal, semana=None, año=None, desde=None, hasta=None,
+                )
+                ticket_sem = {}
+                if not b_hist.empty:
+                    g = b_hist.assign(
+                        _SEM=pd.to_numeric(b_hist["SEMANA"], errors="coerce").fillna(-1).astype(int),
+                        _ANIO=pd.to_numeric(b_hist["AÑO"], errors="coerce").fillna(-1).astype(int),
+                    ).groupby(["_ANIO", "_SEM"])[["NETO", "BOLETAS"]].sum()
+                    for (a_, s_), r_ in g.iterrows():
+                        n_ = int(r_["BOLETAS"])
+                        ticket_sem[(int(a_), int(s_))] = int(float(r_["NETO"]) / n_) if n_ > 0 else 0
 
             for sem in range(1, 54):
                 fila = {"semana": sem}
                 fila_t = {"semana": sem}
                 for anio in años_disponibles:
-                    mask = (df_hist_lineas["_SEM"] == sem) & (df_hist_lineas["_ANIO"] == anio)
-                    sub_sem = df_hist_lineas.loc[mask]
+                    sub_sem = None
+                    if ticket_sem is None:  # solo con líneas: recorte de la semana para el ticket
+                        mask = (df_hist_lineas["_SEM"] == sem) & (df_hist_lineas["_ANIO"] == anio)
+                        sub_sem = df_hist_lineas.loc[mask]
                     fila[str(anio)] = int(
                         ventas_por_semana[
                             (ventas_por_semana["SEMANA"] == sem) & (ventas_por_semana["AÑO"] == anio)
                         ]["NETO"].sum()
                     )
-                    fila_t[str(anio)] = _ticket_promedio_desde_df(sub_sem)
+                    fila_t[str(anio)] = (
+                        ticket_sem.get((int(anio), sem), 0) if ticket_sem is not None
+                        else _ticket_promedio_desde_df(sub_sem)
+                    )
                 historico_semanal["datos"].append(fila)
                 historico_semanal_ticket["datos"].append(fila_t)
     except Exception as e:

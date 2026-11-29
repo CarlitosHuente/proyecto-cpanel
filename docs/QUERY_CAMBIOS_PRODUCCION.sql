@@ -893,3 +893,14 @@ UPDATE ventas_comercial SET sucursal = 'Viña del Mar' WHERE carga_id = 455 AND 
 -- UPDATE ventas_comercial SET sucursal = 'Esc.militar 1'          WHERE carga_id = 374;
 -- UPDATE ventas_comercial SET sucursal = 'Ventasal09_10_vina'     WHERE carga_id = 454;
 -- UPDATE ventas_comercial SET sucursal = 'Ventasdel11_al_03_vina' WHERE carga_id = 455;
+
+
+-- [2026-11-29] [IA] [ventas_comercial_resumen / ventas_comercial_boletas_dia / ventas_comercial_resumen_carga]
+-- Motivo: resumen de ventas para el dashboard (ver diccionario § 18). La app las crea sola
+-- (CREATE TABLE IF NOT EXISTS en utils/ventas_resumen.py); este bloque es solo de referencia.
+-- Llenado inicial: Configuración → Ventas Comercial → Resumen de ventas → Completar resumen.
+-- SQL: ver DDL en utils/ventas_resumen.py (constante DDL).
+-- Rollback (la app vuelve sola a leer las líneas):
+-- DROP TABLE IF EXISTS ventas_comercial_resumen;
+-- DROP TABLE IF EXISTS ventas_comercial_boletas_dia;
+-- DROP TABLE IF EXISTS ventas_comercial_resumen_carga;
