@@ -1086,6 +1086,27 @@ def upload_comercial():
     })
 
 
+@config_bp.route("/comercial/dias-faltantes")
+@login_requerido
+@permiso_modulo("agricola")
+def dias_faltantes_comercial():
+    """Días sin ventas por sucursal oficial en los últimos N días (botón en /config/comercial)."""
+    from utils.ventas_dias_faltantes import consultar_dias_faltantes
+
+    try:
+        dias = int(request.args.get("dias", 90))
+    except (TypeError, ValueError):
+        dias = 90
+    dias = max(7, min(dias, 400))
+    conn = get_db_connection()
+    try:
+        return jsonify(consultar_dias_faltantes(conn, SUCURSALES_COMERCIAL, dias=dias))
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        conn.close()
+
+
 @config_bp.route("/comercial/sucursal/<int:carga_id>", methods=["POST"])
 @login_requerido
 @permiso_modulo("agricola")

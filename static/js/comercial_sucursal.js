@@ -131,3 +131,70 @@
     }
   });
 })();
+
+/* Revisar días faltantes por sucursal (bajo demanda). */
+(function () {
+  "use strict";
+  var btn = document.getElementById("btnDiasFaltantes");
+  if (!btn) return;
+  var out = document.getElementById("resultadoDiasFaltantes");
+  var sel = document.getElementById("periodoDiasFaltantes");
+
+  function esc(t) {
+    var d = document.createElement("div");
+    d.textContent = t == null ? "" : String(t);
+    return d.innerHTML;
+  }
+  function fmt(iso) {
+    if (!iso) return "—";
+    var p = iso.split("-");
+    return p[2] + "-" + p[1] + "-" + p[0];
+  }
+
+  function pintar(data) {
+    var filas = (data.sucursales || []).map(function (s) {
+      var ok = !s.dias_faltantes && !s.atraso_dias;
+      var det = "";
+      if (s.rangos.length) {
+        det += '<ul class="mb-1 ps-3">' + s.rangos.map(function (r) {
+          return "<li>" + esc(r.texto) + (r.dias > 1 ? ' <span class="text-muted">(' + r.dias + " días)</span>" : "") + "</li>";
+        }).join("") + "</ul>";
+      }
+      if (s.atraso_dias) {
+        det += '<div class="text-info small"><i class="fas fa-clock me-1"></i>' + esc(s.atraso_texto) +
+          " (" + s.atraso_dias + " días; puede ser la semana aún no subida)</div>";
+      }
+      if (ok) det = '<span class="text-success"><i class="fas fa-check me-1"></i>Completo</span>';
+      return "<tr>" +
+        "<td><strong>" + esc(s.sucursal) + "</strong>" + (s.nueva ? '<div class="small text-muted">desde ' + fmt(s.primera_venta_en_periodo) + "</div>" : "") + "</td>" +
+        "<td>" + fmt(s.ultima_venta) + "</td>" +
+        '<td class="text-center">' + (s.dias_faltantes ? '<span class="badge bg-warning text-dark">' + s.dias_faltantes + "</span>" : '<span class="text-muted">0</span>') + "</td>" +
+        "<td>" + det + "</td></tr>";
+    }).join("");
+    var html = '<p class="text-muted small mb-2">Periodo revisado: ' + fmt(data.inicio) + " al " + fmt(data.fin) +
+      " (último día con ventas cargadas). Un día faltante = ninguna venta registrada ese día en esa sucursal.</p>";
+    html += '<div class="table-responsive"><table class="table table-dark table-sm align-middle">' +
+      "<thead><tr><th>Sucursal</th><th>Última venta</th><th class=\"text-center\">Días faltantes</th><th>Detalle</th></tr></thead><tbody>" +
+      (filas || '<tr><td colspan="4" class="text-muted text-center">No hay ventas en el periodo.</td></tr>') + "</tbody></table></div>";
+    if (data.sin_datos && data.sin_datos.length) {
+      html += '<p class="text-muted small mb-0">Sin ventas en este periodo: ' + data.sin_datos.map(esc).join(", ") + ".</p>";
+    }
+    out.innerHTML = html;
+  }
+
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+    if (window.HuenteBukLoading) HuenteBukLoading.mostrar(["Revisando días con ventas por sucursal…"]);
+    try {
+      var res = await fetch(btn.dataset.url + "?dias=" + encodeURIComponent(sel.value));
+      var data = await res.json();
+      if (data.success === false) throw new Error(data.error || "Error");
+      pintar(data);
+    } catch (err) {
+      out.innerHTML = '<div class="alert alert-danger py-2">No se pudo revisar: ' + esc(err.message || err) + "</div>";
+    } finally {
+      btn.disabled = false;
+      if (window.HuenteBukLoading) HuenteBukLoading.ocultar();
+    }
+  });
+})();

@@ -16,6 +16,7 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 - Si un archivo falla a mitad de la carga, ya no quedan filas sueltas guardadas.
 - `scripts/fix_sucursal_ventas_comercial.py` solo corrige cargas con nombres fuera de la lista oficial (no pisa cambios hechos a mano).
 - SQL para corregir las 3 cargas existentes: `QUERY_CAMBIOS_PRODUCCION.sql` (2026-11-29).
+- Botón **Revisar días faltantes** (30 días a 1 año): por sucursal, días sin ventas cargadas y atraso respecto del último día subido.
 
 ## 2026-11-29 — Seguridad y rendimiento (fase 1)
 
