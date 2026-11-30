@@ -221,10 +221,19 @@ JSON UI (sin tabla): `instance/arqueo_canales_ui.json`, `instance/arqueo_tipos_p
 | `…/reporte-tipos-pago` | % tipos y sucursales; corrección canal terreno |
 | `…/correo-pdf*` | Bandeja IMAP; sync sesión o cron `MAIL_SYNC_TOKEN` |
 
-**Cuadratura:** terreno = Caja1+Caja2 por canal; sistema = total sucursal/día. Conciliado si diff 0 y hay datos.  
+**Portada (`/arqueo-caja/`):** grilla sucursal × últimos 7 días (`?hasta=` para navegar) con estado: conciliado, diferencia, falta terreno, falta sistema; chips S (sistema importado), C1, C2. Clic → import, terreno (caja faltante) o cuadratura del día. 2 consultas agrupadas (`_datos_rango`).
+
+**Import:** si el archivo trae fechas que ya tienen líneas en esa sucursal, el archivo queda en `uploads/arqueo_pendiente/` (token en sesión, se borra a las 24 h) y se pide: *Reemplazar* (borra líneas de esa sucursal en esas fechas, recalcula `registros_insertados` y quita cargas que quedan vacías), *Agregar de todas formas* o *Cancelar*. La captura terreno no se toca.
+
+**Captura terreno:** grilla por caja con Esperado (sistema del día, ambas cajas), monto ya guardado en la otra caja, monto, propina y diferencia en vivo (C1+C2 − sistema). Botones Guardar / Guardar y pasar a Caja 2 / Guardar y ver cuadratura. Aviso al salir con cambios sin guardar. Interruptor "ocultar canales sin movimiento" (preferencia en `localStorage`). Montos: coma = decimal; "15.000" o "1.234.567" (grupos de 3 tras el punto, sin coma) = miles (`parse_monto_entrada`).
+
+**Sucursal recordada:** `session["arqueo_sucursal_id"]` (terreno, cuadratura, import). En terreno se usa solo si la URL no trae `sucursal_id` ("Todas" envía vacío). Cuadratura sin parámetros precarga sucursal + ayer pero no consulta hasta *Ver* (regla de filtros).
+
+**Cuadratura:** terreno = Caja1+Caja2 por canal; sistema = total sucursal/día. Conciliado si diff 0 y hay datos. Flechas día/semana y accesos a editar cada caja.  
+**Rendimiento:** 1 conexión MySQL por petición (`utils/arqueo_db.py`, también usada por `arqueo_reporte_tipos`); JSON de canales/tipos de pago cacheados por mtime; catálogo de canales (`_distinct_norms_globales`) en memoria con versión = conteo/máx/suma de `arqueo_caja_cargas` + TTL 10 min (invalidado al importar/revertir).  
 **Cron sync PDF:** `POST …/correo-pdf/sync-token` + header `X-Mail-Sync-Token`.  
 La casilla `IMAP_*` también alimenta el envío SMTP compartido si no hay `SMTP_*` (ver Config → Notificaciones / `utils/mail_smtp.py`).  
-**Archivos:** `routes/arqueo_caja_routes.py`, `utils/arqueo_caja_*`, `utils/mail_imap_inbox.py`, `utils/correo_pdf_service.py`, `templates/arqueo_caja/*`.
+**Archivos:** `routes/arqueo_caja_routes.py`, `utils/arqueo_caja_*`, `utils/arqueo_db.py`, `utils/mail_imap_inbox.py`, `utils/correo_pdf_service.py`, `templates/arqueo_caja/*`.
 
 ---
 

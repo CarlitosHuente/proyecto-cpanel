@@ -2,8 +2,10 @@
 Agrupa canales (canal_norm) en tipos de pago para reportes (Efectivo, Redelcom, Delivery…).
 Persistencia: instance/arqueo_tipos_pago.json
 """
+import copy
 import json
 import os
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from utils.arqueo_caja_import import normalizar_canal
@@ -17,8 +19,7 @@ def _ensure_dir() -> None:
     os.makedirs(_INSTANCE, exist_ok=True)
 
 
-def load_tipos_pago_config() -> Dict[str, Any]:
-    _ensure_dir()
+def _leer_disco() -> Dict[str, Any]:
     if not os.path.exists(_CONFIG_PATH):
         return {"grupos": []}
     try:
@@ -33,11 +34,44 @@ def load_tipos_pago_config() -> Dict[str, Any]:
         return {"grupos": []}
 
 
+# Cache en memoria por mtime (antes se leía el JSON en cada fila del reporte).
+_cache_lock = threading.Lock()
+_cache: Dict[str, Any] = {"key": None, "data": None, "mapa": {}}
+
+
+def _cfg_cache() -> Tuple[Dict[str, Any], Dict[str, Tuple[str, str, int]]]:
+    try:
+        st = os.stat(_CONFIG_PATH)
+        key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    with _cache_lock:
+        if _cache["data"] is not None and _cache["key"] == key:
+            return _cache["data"], _cache["mapa"]
+        data = _leer_disco()
+        m = {}
+        for g in data.get("grupos", []):
+            gid = g.get("id") or ""
+            label = g.get("label") or gid
+            sort = g.get("sort", 9999)
+            for cn in g.get("canales") or []:
+                m[cn] = (gid, label, sort)
+        _cache.update(key=key, data=data, mapa=m)
+        return data, m
+
+
+def load_tipos_pago_config() -> Dict[str, Any]:
+    _ensure_dir()
+    return copy.deepcopy(_cfg_cache()[0])
+
+
 def save_tipos_pago_config(data: Dict[str, Any]) -> None:
     _ensure_dir()
     out = {"grupos": normalizar_grupos_config(data.get("grupos", []))}
     with open(_CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2, ensure_ascii=False)
+    with _cache_lock:
+        _cache.update(key=None, data=None, mapa={})
 
 
 def normalizar_grupos_config(grupos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -71,15 +105,8 @@ def normalizar_grupos_config(grupos: List[Dict[str, Any]]) -> List[Dict[str, Any
 
 
 def _mapa_canal_a_grupo() -> Dict[str, Tuple[str, str, int]]:
-    """canal_norm -> (grupo_id, grupo_label, sort)"""
-    m = {}
-    for g in load_tipos_pago_config().get("grupos", []):
-        gid = g.get("id") or ""
-        label = g.get("label") or gid
-        sort = g.get("sort", 9999)
-        for cn in g.get("canales") or []:
-            m[cn] = (gid, label, sort)
-    return m
+    """canal_norm -> (grupo_id, grupo_label, sort). No mutar lo devuelto."""
+    return _cfg_cache()[1]
 
 
 def resolver_tipo_pago(canal_norm: str, etiqueta_fallback: str = "") -> Tuple[str, str, int]:

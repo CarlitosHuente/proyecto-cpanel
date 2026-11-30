@@ -8,6 +8,16 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-29 — Arqueo de caja: más rápido y flujo guiado
+
+- **Portada con estado de 7 días** por sucursal: OK / diferencia / falta terreno / falta sistema y chips S·C1·C2; clic lleva a lo que falta o a la cuadratura.
+- **Import duplicado:** si el archivo trae fechas que ya tienen líneas en esa sucursal, se pregunta antes de guardar: *Reemplazar esas fechas*, *Agregar de todas formas* (comportamiento anterior) o *Cancelar*. Antes se duplicaba sin aviso.
+- **Captura terreno:** columnas Esperado (día) · otra caja ya guardada · monto · propina · **diferencia en vivo** (C1+C2 − sistema) y totales; aviso de cambios sin guardar; botones *Guardar y pasar a Caja 2* / *Guardar y ver cuadratura*; flechas de día; interruptor para ocultar canales sin movimiento; recuerda la última sucursal.
+- **Fix montos:** "15.000" (punto de miles) se guardaba como $15; ahora 15000. "15000.00" y "12.345,50" igual que antes.
+- **Cuadratura:** recuerda sucursal y precarga ayer (sin consultar hasta *Ver*); flechas día/semana; accesos *Editar Caja 1/2*.
+- **Rendimiento:** JSON de canales y tipos de pago en memoria (se releen al cambiar; el reporte mensual leía el archivo ~2.300 veces); catálogo de canales en memoria (se recalcula al importar/revertir o cada 10 min); 1 conexión MySQL por petición; semana con 3 consultas (antes 22 y 8 conexiones); guardado terreno agrupado.
+- Sin cambios de BD. Prueba: cuadratura día/semana, auditoría, Excel, reporte tipos de pago y canales idénticos al código anterior con datos sintéticos; flujos de import/terreno/notas/corrección probados.
+
 ## 2026-11-29 — Consultas IA (fase 1)
 
 - Nuevo módulo **Consultas IA** (`/consultas`, permiso `consultas`): preguntas en lenguaje natural sobre ventas comerciales; Claude usa herramientas de solo lectura sobre el resumen de ventas y entrega un reporte.

@@ -6,15 +6,64 @@
   <p class="text-muted small"><a href="{{ url_for('arqueo_caja.index') }}" class="text-secondary">← Volver</a></p>
   {% include "arqueo_caja/_flashes.html" %}
 
+  {% if conflicto %}
+  <div class="card bg-dark border-warning mb-4">
+    <div class="card-header text-warning border-warning">
+      <i class="bi bi-exclamation-triangle me-1"></i> Ya hay movimientos importados para esas fechas
+    </div>
+    <div class="card-body text-white">
+      <p class="mb-2">
+        El archivo <strong>{{ conflicto.nombre_archivo }}</strong> ({{ conflicto.n_filas }} líneas) es de
+        <strong>{{ conflicto.nombre_sucursal }}</strong> y trae
+        <strong>{{ conflicto.fechas_solapadas|length }} fecha(s)</strong> que ya tienen líneas en el sistema
+        {% if conflicto.fechas_solapadas|length <= 10 %}
+          ({% for d in conflicto.fechas_solapadas %}{{ d }}{% if not loop.last %}, {% endif %}{% endfor %}){% else %}
+          (entre {{ conflicto.fechas_solapadas[0] }} y {{ conflicto.fechas_solapadas[-1] }}){% endif %}.
+      </p>
+      <p class="text-muted small mb-2">Si se agrega igual, esos días quedan con los montos <strong>duplicados</strong> y la cuadratura sale descuadrada.</p>
+      <div class="table-responsive mb-3">
+        <table class="table table-dark table-sm mb-0">
+          <thead><tr><th>Carga</th><th>Archivo</th><th>Subida</th><th>Usuario</th><th>Fechas repetidas</th><th class="text-end">Líneas ya cargadas</th></tr></thead>
+          <tbody>
+            {% for r in conflicto.detalle %}
+            <tr>
+              <td>#{{ r.carga_id }}</td>
+              <td>{{ r.nombre_archivo }}</td>
+              <td>{{ r.fecha_carga }}</td>
+              <td>{{ r.usuario or '—' }}</td>
+              <td>{% if r.n_fechas == 1 %}{{ r.desde }}{% else %}{{ r.desde }} a {{ r.hasta }} ({{ r.n_fechas }} días){% endif %}</td>
+              <td class="text-end">{{ r.n }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post" class="d-flex flex-wrap gap-2 form-procesar">
+        <input type="hidden" name="token" value="{{ session.get('arqueo_import_pendiente', {}).get('token', '') }}">
+        <button type="submit" name="modo" value="reemplazar" class="btn btn-warning"
+                onclick="return confirm('Se borrarán las {{ conflicto.lineas_existentes }} líneas ya cargadas de esas fechas en {{ conflicto.nombre_sucursal }} y se guardará el archivo nuevo. ¿Continuar?');">
+          <i class="bi bi-arrow-repeat me-1"></i> Reemplazar esas fechas
+        </button>
+        <button type="submit" name="modo" value="agregar" class="btn btn-outline-light"
+                onclick="return confirm('Los montos de esas fechas quedarán sumados dos veces. ¿Agregar de todas formas?');">
+          Agregar de todas formas
+        </button>
+        <button type="submit" name="accion" value="cancelar" class="btn btn-outline-light" formnovalidate>Cancelar</button>
+      </form>
+      <p class="text-muted small mt-2 mb-0"><strong>Reemplazar</strong> borra solo las líneas de {{ conflicto.nombre_sucursal }} en esas fechas; las demás fechas de esas cargas no se tocan. La captura terreno no se modifica.</p>
+    </div>
+  </div>
+  {% endif %}
+
   <div class="card bg-dark border-secondary mb-4">
     <div class="card-body">
-      <form method="post" enctype="multipart/form-data">
+      <form method="post" enctype="multipart/form-data" class="form-procesar">
         <div class="mb-3">
           <label class="form-label text-white">Sucursal</label>
           <select name="sucursal_id" class="form-select bg-secondary text-white border-secondary" required>
             <option value="">— Elegir —</option>
             {% for s in sucursales %}
-              <option value="{{ s.sucursal_id }}">{{ s.nombre_sucursal }}</option>
+              <option value="{{ s.sucursal_id }}" {% if sucursal_default == s.sucursal_id %}selected{% endif %}>{{ s.nombre_sucursal }}</option>
             {% endfor %}
           </select>
         </div>
@@ -23,6 +72,7 @@
           <input type="file" name="archivo" class="form-control bg-secondary text-white border-secondary" accept=".xlsx,.xls,.csv" required>
         </div>
         <button type="submit" class="btn btn-warning"><i class="bi bi-cloud-upload me-1"></i> Procesar</button>
+        <span class="text-muted small ms-2">Si el archivo trae fechas que ya estaban cargadas, se te preguntará antes de guardar.</span>
       </form>
     </div>
   </div>
@@ -55,4 +105,26 @@
     </table>
   </div>
 </div>
+<script>
+(function () {
+  // Evita doble envío (doble clic = doble carga) y muestra que se está procesando.
+  document.querySelectorAll('form.form-procesar').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (form.dataset.enviando === '1') { e.preventDefault(); return; }
+      form.dataset.enviando = '1';
+      var btn = e.submitter;
+      if (btn && btn.name) {
+        // los botones con name se pierden al deshabilitarlos: copiar el valor
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = btn.name; h.value = btn.value;
+        form.appendChild(h);
+      }
+      setTimeout(function () {
+        form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        if (btn) { btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Procesando…'; }
+      }, 0);
+    });
+  });
+})();
+</script>
 {% endblock %}

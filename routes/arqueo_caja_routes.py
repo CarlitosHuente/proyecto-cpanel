@@ -1,5 +1,8 @@
 import io
+import os
 import secrets
+import threading
+import time
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional
@@ -10,6 +13,7 @@ from flask import (
     Response,
     abort,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -42,10 +46,30 @@ from utils.arqueo_caja_import import (
     parse_propina_opcional,
 )
 from utils.auth import login_requerido, permiso_modulo
-from utils.db import get_db_connection
+from utils.arqueo_db import cerrar_conexion_peticion
+from utils.arqueo_db import conexion_arqueo as get_db_connection
 from utils.formato_dinero import dinero_presentacion
 
 arqueo_caja_bp = Blueprint("arqueo_caja", __name__, url_prefix="/arqueo-caja")
+
+# Una sola conexión MySQL por petición (ver utils/arqueo_db.py). A nivel app porque
+# Contab (prorrateos) también usa el reporte de tipos de pago.
+arqueo_caja_bp.teardown_app_request(cerrar_conexion_peticion)
+
+_SESSION_SUC = "arqueo_sucursal_id"
+
+
+def _recordar_sucursal(sucursal_id) -> None:
+    if sucursal_id:
+        session[_SESSION_SUC] = int(sucursal_id)
+
+
+def _sucursal_recordada() -> Optional[int]:
+    v = session.get(_SESSION_SUC)
+    try:
+        return int(v) if v else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _listar_sucursales():
@@ -81,6 +105,16 @@ def _fmt_esperado_sistema(val: Decimal) -> str:
 def _entero_dinero(val) -> int:
     d = Decimal(str(val))
     return int(d.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _num_txt(val) -> str:
+    """Monto para precargar un input: sin ".00" si es entero (15000.00 -> 15000)."""
+    if val is None:
+        return ""
+    d = Decimal(str(val))
+    if d == d.to_integral_value():
+        return str(int(d))
+    return format(d.normalize(), "f")
 
 
 def _parse_fecha(s) -> Optional[date]:
@@ -141,29 +175,34 @@ def _canales_dropdown(_sucursal_id: int) -> List[dict]:
 
 def _filas_grilla_terreno(sucursal_id: int, fecha: date, caja: int) -> List[dict]:
     """Canales = unión(normas globales en líneas, capturas ya guardadas en terreno para esta caja/fecha).
-    Esperado sistema = neto import (DEBE−HABER) solo para esta sucursal y fecha."""
+    Esperado sistema = neto import (DEBE−HABER) solo para esta sucursal y fecha.
+    También trae lo ya guardado en la otra caja, para mostrar la diferencia C1+C2 − sistema."""
     norm_map_global = _distinct_norms_globales()
     pref = {}
+    otra = {}
     sistema_rows = []
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """SELECT desc_cta, debe, haber FROM arqueo_caja_lineas
-                   WHERE sucursal_id = %s AND fec_compr = %s""",
+                   WHERE sucursal_id = %s AND fec_compr = %s ORDER BY id""",
                 (sucursal_id, fecha),
             )
             sistema_rows = cur.fetchall() or []
             cur.execute(
-                """SELECT canal_norm, canal_raw, monto, propina FROM arqueo_caja_terreno
-                   WHERE sucursal_id = %s AND fecha = %s AND caja = %s""",
-                (sucursal_id, fecha, caja),
+                """SELECT caja, canal_norm, canal_raw, monto, propina FROM arqueo_caja_terreno
+                   WHERE sucursal_id = %s AND fecha = %s""",
+                (sucursal_id, fecha),
             )
             for r in cur.fetchall() or []:
-                pref[r["canal_norm"]] = {
-                    "monto": r["monto"],
-                    "propina": r.get("propina"),
-                }
+                if int(r.get("caja") or 1) == caja:
+                    pref[r["canal_norm"]] = {
+                        "monto": r["monto"],
+                        "propina": r.get("propina"),
+                    }
+                else:
+                    otra[r["canal_norm"]] = r["monto"]
     finally:
         conn.close()
     sis_buckets = _sumar_sistema_por_canal(sistema_rows)
@@ -178,26 +217,87 @@ def _filas_grilla_terreno(sucursal_id: int, fecha: date, caja: int) -> List[dict
         prop_pref = p.get("propina")
         if cn in sis_buckets:
             esp_txt = _fmt_esperado_sistema(sis_buckets[cn]["neto"])
+            esp_num = str(sis_buckets[cn]["neto"])
         else:
             esp_txt = "—"
+            esp_num = ""
+        otra_m = otra.get(cn)
         rows.append(
             {
                 "canonical_norm": cn,
                 "etiqueta": lab,
                 "esperado_display": esp_txt,
-                "monto_pref": "" if m_pref is None else str(m_pref),
-                "propina_pref": "" if prop_pref is None else str(prop_pref),
+                "esperado_num": esp_num,
+                "otra_caja_num": "" if otra_m is None else str(otra_m),
+                "otra_caja_display": "—" if otra_m is None else dinero_presentacion(otra_m),
+                "monto_pref": _num_txt(m_pref),
+                "propina_pref": _num_txt(prop_pref),
+            }
+        )
+    # Canales que solo están en la otra caja (p. ej. "Otro" cargado en edición puntual):
+    # se muestran igual para que la diferencia del día sea completa.
+    for cn in sorted(set(otra) - norms, key=lambda c: (sort_tuple_canal(c), c)):
+        otra_m = otra[cn]
+        rows.append(
+            {
+                "canonical_norm": cn,
+                "etiqueta": etiqueta_canal(cn, sis_buckets.get(cn, {}).get("muestra") or cn),
+                "esperado_display": _fmt_esperado_sistema(sis_buckets[cn]["neto"]) if cn in sis_buckets else "—",
+                "esperado_num": str(sis_buckets[cn]["neto"]) if cn in sis_buckets else "",
+                "otra_caja_num": str(otra_m),
+                "otra_caja_display": dinero_presentacion(otra_m),
+                "monto_pref": "",
+                "propina_pref": "",
             }
         )
     return rows
 
 
+# Catálogo de canales (DISTINCT desc_cta de todas las importaciones). Esa consulta
+# recorre toda la tabla de líneas, así que se guarda en memoria y solo se recalcula
+# cuando cambian las cargas (importar / revertir / reemplazar) o cada 10 minutos.
+_canales_lock = threading.Lock()
+_canales_cache = {"ver": None, "t": 0.0, "data": None}
+_CANALES_TTL_S = 600
+
+
+def _version_cargas(cur):
+    cur.execute(
+        """SELECT COUNT(*) AS n, COALESCE(MAX(carga_id), 0) AS mx,
+                  COALESCE(SUM(registros_insertados), 0) AS s
+           FROM arqueo_caja_cargas"""
+    )
+    r = cur.fetchone() or {}
+    return (int(r.get("n") or 0), int(r.get("mx") or 0), int(r.get("s") or 0))
+
+
+def _invalidar_canales_cache() -> None:
+    with _canales_lock:
+        _canales_cache.update(ver=None, t=0.0, data=None)
+    if hasattr(g, "_arqueo_canales"):
+        delattr(g, "_arqueo_canales")
+
+
 def _distinct_norms_globales() -> dict:
-    """canal_norm -> texto muestra (primer desc_cta distinto) según import en arqueo_caja_lineas, todas las sucursales."""
-    norms = {}
+    """canal_norm -> texto muestra (primer desc_cta distinto) según import en arqueo_caja_lineas,
+    todas las sucursales. No mutar el dict devuelto."""
+    memo = getattr(g, "_arqueo_canales", None)
+    if memo is not None:
+        return memo
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            ver = _version_cargas(cur)
+            now = time.monotonic()
+            with _canales_lock:
+                if (
+                    _canales_cache["data"] is not None
+                    and _canales_cache["ver"] == ver
+                    and now - _canales_cache["t"] < _CANALES_TTL_S
+                ):
+                    g._arqueo_canales = _canales_cache["data"]
+                    return _canales_cache["data"]
+            norms = {}
             cur.execute(
                 """SELECT DISTINCT TRIM(desc_cta) AS d FROM arqueo_caja_lineas
                    WHERE TRIM(desc_cta) <> '' ORDER BY d"""
@@ -211,6 +311,9 @@ def _distinct_norms_globales() -> dict:
                     norms[k] = raw
     finally:
         conn.close()
+    with _canales_lock:
+        _canales_cache.update(ver=ver, t=time.monotonic(), data=norms)
+    g._arqueo_canales = norms
     return norms
 
 
@@ -218,67 +321,180 @@ def _distinct_norms_globales() -> dict:
 @login_requerido
 @permiso_modulo("arqueo_caja")
 def index():
-    return render_template("arqueo_caja/index.html")
-
-
-@arqueo_caja_bp.route("/import", methods=["GET", "POST"])
-@login_requerido
-@permiso_modulo("arqueo_caja")
-def importar():
+    """Portada: estado de los últimos 7 días por sucursal (sistema, cajas, cuadratura)."""
+    hasta = _parse_fecha(request.args.get("hasta") or "") or date.today()
+    desde = hasta - timedelta(days=6)
+    dias = [desde + timedelta(days=i) for i in range(7)]
     sucursales = _listar_sucursales()
-    if request.method == "POST":
-        sucursal_id = request.form.get("sucursal_id", type=int)
-        f = request.files.get("archivo")
-        if not sucursal_id:
-            flash("Seleccioná una sucursal.", "warning")
-            return redirect(url_for("arqueo_caja.importar"))
-        if not f or not f.filename:
-            flash("Seleccioná un archivo Excel o CSV.", "warning")
-            return redirect(url_for("arqueo_caja.importar"))
-        fn = secure_filename(f.filename)
-        try:
-            data, avisos = leer_arqueo_excel(f.stream, fn)
-            filas = filas_para_insert(data)
-        except Exception as ex:
-            flash(f"Error al leer el archivo: {ex}", "danger")
-            return redirect(url_for("arqueo_caja.importar"))
-        if not filas:
-            flash("No quedaron filas válidas para importar.", "warning")
-            return redirect(url_for("arqueo_caja.importar"))
-        usuario = session.get("usuario", "")
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """INSERT INTO arqueo_caja_cargas (sucursal_id, nombre_archivo, registros_insertados, usuario)
-                       VALUES (%s, %s, 0, %s)""",
-                    (sucursal_id, fn[:250], usuario),
-                )
-                carga_id = cur.lastrowid
-                sql_linea = """INSERT INTO arqueo_caja_lineas
-                    (carga_id, sucursal_id, fec_compr, n_comp, cod_comp, desc_cta, debe, haber)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"""
-                batch = [
-                    (carga_id, sucursal_id, fc, nc, cc, dc, db, hb)
-                    for fc, nc, cc, dc, db, hb in filas
-                ]
-                cur.executemany(sql_linea, batch)
-                cur.execute(
-                    "UPDATE arqueo_caja_cargas SET registros_insertados = %s WHERE carga_id = %s",
-                    (len(batch), carga_id),
-                )
-            conn.commit()
-        except Exception as ex:
-            conn.rollback()
-            flash(f"Error al guardar en base de datos: {ex}", "danger")
-            return redirect(url_for("arqueo_caja.importar"))
-        finally:
-            conn.close()
-        for a in avisos:
-            flash(a, "info")
-        flash(f"Carga #{carga_id} guardada: {len(filas)} líneas.", "success")
-        return redirect(url_for("arqueo_caja.importar"))
+    ids = [x["sucursal_id"] for x in sucursales]
+    sis_r, ter_r = _datos_rango(ids, desde, hasta)
+    nombres_dia = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+    filas = []
+    resumen = {"conciliado": 0, "descuadrado": 0, "falta": 0}
+    for suc in sucursales:
+        sid = suc["sucursal_id"]
+        celdas = []
+        for d in dias:
+            sis = sis_r.get((sid, d), [])
+            ter = ter_r.get((sid, d), [])
+            cajas = {int(r.get("caja") or 1) for r in ter}
+            c = {
+                "fecha": d.isoformat(),
+                "sistema": bool(sis),
+                "c1": 1 in cajas,
+                "c2": 2 in cajas,
+                "diff": None,
+            }
+            if not sis and not ter:
+                c["estado"] = "vacio"
+            elif sis and not ter:
+                c["estado"] = "falta_terreno"
+                resumen["falta"] += 1
+            elif ter and not sis:
+                c["estado"] = "falta_sistema"
+                resumen["falta"] += 1
+            else:
+                td = _armar_cuadratura(sis, ter)["total_diff"]
+                c["diff"] = td
+                if td == 0:
+                    c["estado"] = "conciliado"
+                    resumen["conciliado"] += 1
+                else:
+                    c["estado"] = "descuadrado"
+                    resumen["descuadrado"] += 1
+            celdas.append(c)
+        filas.append({"sucursal_id": sid, "nombre": suc["nombre_sucursal"], "celdas": celdas})
+    return render_template(
+        "arqueo_caja/index.html",
+        dias=[{"iso": d.isoformat(), "nombre": nombres_dia[d.weekday()], "dm": d.strftime("%d/%m")} for d in dias],
+        filas=filas,
+        resumen=resumen,
+        hasta_prev=(hasta - timedelta(days=7)).isoformat(),
+        hasta_next=(hasta + timedelta(days=7)).isoformat(),
+        es_semana_actual=hasta >= date.today(),
+    )
 
+
+# Archivo subido que espera confirmación (ya había líneas en esas fechas).
+_PENDIENTE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads", "arqueo_pendiente"
+)
+_SESSION_PEND = "arqueo_import_pendiente"
+_PENDIENTE_MAX_S = 24 * 3600
+
+
+def _limpiar_pendientes_viejos() -> None:
+    try:
+        ahora = time.time()
+        for nombre in os.listdir(_PENDIENTE_DIR):
+            ruta = os.path.join(_PENDIENTE_DIR, nombre)
+            if os.path.isfile(ruta) and ahora - os.path.getmtime(ruta) > _PENDIENTE_MAX_S:
+                os.remove(ruta)
+    except OSError:
+        pass
+
+
+def _ruta_pendiente(token: str, fn: str) -> str:
+    ext = os.path.splitext(fn)[1].lower()[:6]
+    return os.path.join(_PENDIENTE_DIR, f"{token}{ext}")
+
+
+def _borrar_pendiente() -> None:
+    pend = session.pop(_SESSION_PEND, None)
+    if not pend:
+        return
+    try:
+        os.remove(_ruta_pendiente(pend["token"], pend["fn"]))
+    except (OSError, KeyError, TypeError):
+        pass
+
+
+def _cargas_solapadas(cur, sucursal_id: int, fechas: List[date]) -> List[dict]:
+    """Líneas ya importadas de esa sucursal en esas fechas, por carga y fecha."""
+    if not fechas:
+        return []
+    ph = ",".join(["%s"] * len(fechas))
+    cur.execute(
+        f"""SELECT l.carga_id, l.fec_compr, COUNT(*) AS n,
+                   c.nombre_archivo, c.fecha_carga, c.usuario
+            FROM arqueo_caja_lineas l
+            JOIN arqueo_caja_cargas c ON c.carga_id = l.carga_id
+            WHERE l.sucursal_id = %s AND l.fec_compr IN ({ph})
+            GROUP BY l.carga_id, l.fec_compr, c.nombre_archivo, c.fecha_carga, c.usuario
+            ORDER BY l.fec_compr, l.carga_id""",
+        (sucursal_id, *fechas),
+    )
+    return list(cur.fetchall() or [])
+
+
+def _guardar_import(sucursal_id: int, fn: str, filas, modo: str):
+    """Inserta la carga. modo='reemplazar' borra antes las líneas de esa sucursal en las
+    fechas del archivo. Devuelve (carga_id, n_borradas, cargas_afectadas)."""
+    usuario = session.get("usuario", "")
+    fechas = sorted({_a_fecha(fc) for fc, *_ in filas})
+    borradas = 0
+    afectadas: List[int] = []
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            if modo == "reemplazar" and fechas:
+                ph = ",".join(["%s"] * len(fechas))
+                cur.execute(
+                    f"""SELECT DISTINCT carga_id FROM arqueo_caja_lineas
+                        WHERE sucursal_id = %s AND fec_compr IN ({ph})""",
+                    (sucursal_id, *fechas),
+                )
+                afectadas = [r["carga_id"] for r in cur.fetchall() or []]
+                cur.execute(
+                    f"""DELETE FROM arqueo_caja_lineas
+                        WHERE sucursal_id = %s AND fec_compr IN ({ph})""",
+                    (sucursal_id, *fechas),
+                )
+                borradas = cur.rowcount
+                if afectadas:
+                    ph2 = ",".join(["%s"] * len(afectadas))
+                    cur.execute(
+                        f"""UPDATE arqueo_caja_cargas c
+                            SET registros_insertados = (
+                                SELECT COUNT(*) FROM arqueo_caja_lineas l WHERE l.carga_id = c.carga_id)
+                            WHERE c.carga_id IN ({ph2})""",
+                        afectadas,
+                    )
+                    # Cargas que quedaron sin líneas: se quitan del historial.
+                    cur.execute(
+                        f"""DELETE FROM arqueo_caja_cargas
+                            WHERE carga_id IN ({ph2}) AND registros_insertados = 0""",
+                        afectadas,
+                    )
+            cur.execute(
+                """INSERT INTO arqueo_caja_cargas (sucursal_id, nombre_archivo, registros_insertados, usuario)
+                   VALUES (%s, %s, 0, %s)""",
+                (sucursal_id, fn[:250], usuario),
+            )
+            carga_id = cur.lastrowid
+            sql_linea = """INSERT INTO arqueo_caja_lineas
+                (carga_id, sucursal_id, fec_compr, n_comp, cod_comp, desc_cta, debe, haber)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"""
+            batch = [
+                (carga_id, sucursal_id, fc, nc, cc, dc, db, hb)
+                for fc, nc, cc, dc, db, hb in filas
+            ]
+            cur.executemany(sql_linea, batch)
+            cur.execute(
+                "UPDATE arqueo_caja_cargas SET registros_insertados = %s WHERE carga_id = %s",
+                (len(batch), carga_id),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    _invalidar_canales_cache()
+    return carga_id, borradas, afectadas
+
+
+def _render_import(sucursales, conflicto=None):
     conn = get_db_connection()
     cargas = []
     try:
@@ -293,10 +509,163 @@ def importar():
             cargas = cur.fetchall() or []
     finally:
         conn.close()
-
     return render_template(
-        "arqueo_caja/import.html", sucursales=sucursales, cargas=cargas
+        "arqueo_caja/import.html",
+        sucursales=sucursales,
+        cargas=cargas,
+        conflicto=conflicto,
+        sucursal_default=_sucursal_recordada(),
     )
+
+
+@arqueo_caja_bp.route("/import", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo("arqueo_caja")
+def importar():
+    sucursales = _listar_sucursales()
+    if request.method == "POST" and request.form.get("token"):
+        return _importar_confirmar()
+    if request.method == "POST":
+        sucursal_id = request.form.get("sucursal_id", type=int)
+        f = request.files.get("archivo")
+        if not sucursal_id:
+            flash("Seleccioná una sucursal.", "warning")
+            return redirect(url_for("arqueo_caja.importar"))
+        if not f or not f.filename:
+            flash("Seleccioná un archivo Excel o CSV.", "warning")
+            return redirect(url_for("arqueo_caja.importar"))
+        _recordar_sucursal(sucursal_id)
+        fn = secure_filename(f.filename)
+        try:
+            contenido = f.stream.read()
+            data, avisos = leer_arqueo_excel(io.BytesIO(contenido), fn)
+            filas = filas_para_insert(data)
+        except Exception as ex:
+            flash(f"Error al leer el archivo: {ex}", "danger")
+            return redirect(url_for("arqueo_caja.importar"))
+        if not filas:
+            flash("No quedaron filas válidas para importar.", "warning")
+            return redirect(url_for("arqueo_caja.importar"))
+
+        fechas = sorted({_a_fecha(fc) for fc, *_ in filas})
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                solapadas = _cargas_solapadas(cur, sucursal_id, fechas)
+        finally:
+            conn.close()
+
+        if solapadas:
+            # Guardar el archivo y pedir confirmación: reemplazar, agregar o cancelar.
+            _borrar_pendiente()
+            os.makedirs(_PENDIENTE_DIR, exist_ok=True)
+            _limpiar_pendientes_viejos()
+            token = secrets.token_hex(16)
+            with open(_ruta_pendiente(token, fn), "wb") as out:
+                out.write(contenido)
+            session[_SESSION_PEND] = {"token": token, "fn": fn, "sucursal_id": sucursal_id}
+            nombre_suc = next(
+                (x["nombre_sucursal"] for x in sucursales if x["sucursal_id"] == sucursal_id),
+                str(sucursal_id),
+            )
+            por_fecha = {}
+            for fc, *_ in filas:
+                d = _a_fecha(fc)
+                por_fecha[d] = por_fecha.get(d, 0) + 1
+            fechas_solap = sorted({_a_fecha(r["fec_compr"]) for r in solapadas})
+            por_carga = {}
+            for r in solapadas:
+                d = _a_fecha(r["fec_compr"])
+                x = por_carga.setdefault(
+                    r["carga_id"],
+                    {
+                        "carga_id": r["carga_id"],
+                        "nombre_archivo": r["nombre_archivo"],
+                        "fecha_carga": r["fecha_carga"],
+                        "usuario": r["usuario"],
+                        "desde": d,
+                        "hasta": d,
+                        "n_fechas": 0,
+                        "n": 0,
+                    },
+                )
+                x["desde"] = min(x["desde"], d)
+                x["hasta"] = max(x["hasta"], d)
+                x["n_fechas"] += 1
+                x["n"] += int(r["n"])
+            conflicto = {
+                "nombre_archivo": fn,
+                "sucursal_id": sucursal_id,
+                "nombre_sucursal": nombre_suc,
+                "n_filas": len(filas),
+                "fechas_archivo": fechas,
+                "fechas_solapadas": fechas_solap,
+                "lineas_nuevas_solapadas": sum(por_fecha.get(d, 0) for d in fechas_solap),
+                "lineas_existentes": sum(int(r["n"]) for r in solapadas),
+                "detalle": sorted(por_carga.values(), key=lambda x: x["carga_id"]),
+            }
+            return _render_import(sucursales, conflicto=conflicto)
+
+        try:
+            carga_id, _, _ = _guardar_import(sucursal_id, fn, filas, "agregar")
+        except Exception as ex:
+            flash(f"Error al guardar en base de datos: {ex}", "danger")
+            return redirect(url_for("arqueo_caja.importar"))
+        for a in avisos:
+            flash(a, "info")
+        flash(f"Carga #{carga_id} guardada: {len(filas)} líneas.", "success")
+        return redirect(url_for("arqueo_caja.importar"))
+
+    return _render_import(sucursales)
+
+
+def _importar_confirmar():
+    pend = session.get(_SESSION_PEND)
+    accion = "cancelar" if request.form.get("accion") == "cancelar" else "confirmar"
+    token = (request.form.get("token") or "").strip()
+    if not pend or not token or not secrets.compare_digest(token, str(pend.get("token", ""))):
+        flash("La importación pendiente ya no está disponible. Volvé a subir el archivo.", "warning")
+        return redirect(url_for("arqueo_caja.importar"))
+    if accion == "cancelar":
+        _borrar_pendiente()
+        flash("Importación cancelada: no se guardó nada.", "info")
+        return redirect(url_for("arqueo_caja.importar"))
+    modo = request.form.get("modo")
+    if modo not in ("reemplazar", "agregar"):
+        flash("Elegí reemplazar o agregar.", "warning")
+        return redirect(url_for("arqueo_caja.importar"))
+    fn = pend["fn"]
+    sucursal_id = int(pend["sucursal_id"])
+    try:
+        with open(_ruta_pendiente(pend["token"], fn), "rb") as fh:
+            contenido = fh.read()
+        data, avisos = leer_arqueo_excel(io.BytesIO(contenido), fn)
+        filas = filas_para_insert(data)
+    except Exception as ex:
+        _borrar_pendiente()
+        flash(f"No se pudo recuperar el archivo pendiente: {ex}. Volvé a subirlo.", "danger")
+        return redirect(url_for("arqueo_caja.importar"))
+    try:
+        carga_id, borradas, afectadas = _guardar_import(sucursal_id, fn, filas, modo)
+    except Exception as ex:
+        flash(f"Error al guardar en base de datos: {ex}", "danger")
+        return redirect(url_for("arqueo_caja.importar"))
+    _borrar_pendiente()
+    for a in avisos:
+        flash(a, "info")
+    if modo == "reemplazar":
+        cargas_txt = ", ".join(f"#{c}" for c in afectadas)
+        flash(
+            f"Carga #{carga_id} guardada: {len(filas)} líneas. "
+            f"Se reemplazaron {borradas} líneas anteriores de esas fechas (cargas {cargas_txt}).",
+            "success",
+        )
+    else:
+        flash(
+            f"Carga #{carga_id} guardada: {len(filas)} líneas (agregadas a las que ya había en esas fechas).",
+            "success",
+        )
+    return redirect(url_for("arqueo_caja.importar"))
 
 
 @arqueo_caja_bp.route("/revertir/<int:carga_id>", methods=["POST"])
@@ -315,6 +684,7 @@ def revertir(carga_id):
         return redirect(url_for("arqueo_caja.importar"))
     finally:
         conn.close()
+    _invalidar_canales_cache()
     if n:
         flash(f"Carga #{carga_id} revertida.", "success")
     else:
@@ -412,68 +782,65 @@ def terreno():
             montos.extend([""] * (len(canons) - len(montos)))
         if len(propinas) < len(canons):
             propinas.extend([""] * (len(canons) - len(propinas)))
+        # Validar todo antes de escribir (mismo resultado que antes: si un monto es
+        # inválido no se guarda nada) y luego escribir en 2 sentencias agrupadas.
+        upserts = []
+        borrar = []
+        for cn, mraw, praw in zip(canons, montos, propinas):
+            cn = (cn or "").strip()
+            if not cn:
+                continue
+            mraw = (mraw or "").strip()
+            if not mraw:
+                borrar.append((sucursal_id, fecha, caja, cn))
+                continue
+            try:
+                monto = parse_monto_entrada(mraw)
+            except Exception:
+                flash(f"Monto inválido para canal {cn}.", "danger")
+                return redirect(
+                    url_for(
+                        "arqueo_caja.terreno",
+                        sucursal_id=sucursal_id,
+                        fecha=fecha.isoformat(),
+                        caja=caja,
+                    )
+                )
+            try:
+                propina = parse_propina_opcional(praw)
+            except Exception:
+                flash(f"Propina inválida para canal {cn}.", "danger")
+                return redirect(
+                    url_for(
+                        "arqueo_caja.terreno",
+                        sucursal_id=sucursal_id,
+                        fecha=fecha.isoformat(),
+                        caja=caja,
+                    )
+                )
+            muestra = nm_global.get(cn, cn)
+            canal_raw = etiqueta_canal(cn, muestra)[:255]
+            upserts.append(
+                (sucursal_id, fecha, caja, canal_raw, cn, monto, propina, None, usuario)
+            )
         conn = get_db_connection()
         try:
             with conn.cursor() as cur:
-                upsert_sql = """INSERT INTO arqueo_caja_terreno
-                    (sucursal_id, fecha, caja, canal_raw, canal_norm, monto, propina, notas, usuario)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON DUPLICATE KEY UPDATE
-                    canal_raw=VALUES(canal_raw), monto=VALUES(monto), propina=VALUES(propina),
-                    usuario=VALUES(usuario)"""
-                for cn, mraw, praw in zip(canons, montos, propinas):
-                    cn = (cn or "").strip()
-                    if not cn:
-                        continue
-                    mraw = (mraw or "").strip()
-                    if not mraw:
-                        cur.execute(
-                            """DELETE FROM arqueo_caja_terreno
-                               WHERE sucursal_id=%s AND fecha=%s AND caja=%s AND canal_norm=%s""",
-                            (sucursal_id, fecha, caja, cn),
-                        )
-                        continue
-                    try:
-                        monto = parse_monto_entrada(mraw)
-                    except Exception:
-                        flash(f"Monto inválido para canal {cn}.", "danger")
-                        conn.rollback()
-                        return redirect(
-                            url_for(
-                                "arqueo_caja.terreno",
-                                sucursal_id=sucursal_id,
-                                fecha=fecha.isoformat(),
-                                caja=caja,
-                            )
-                        )
-                    try:
-                        propina = parse_propina_opcional(praw)
-                    except Exception:
-                        flash(f"Propina inválida para canal {cn}.", "danger")
-                        conn.rollback()
-                        return redirect(
-                            url_for(
-                                "arqueo_caja.terreno",
-                                sucursal_id=sucursal_id,
-                                fecha=fecha.isoformat(),
-                                caja=caja,
-                            )
-                        )
-                    muestra = nm_global.get(cn, cn)
-                    canal_raw = etiqueta_canal(cn, muestra)[:255]
-                    cur.execute(
-                        upsert_sql,
-                        (
-                            sucursal_id,
-                            fecha,
-                            caja,
-                            canal_raw,
-                            cn,
-                            monto,
-                            propina,
-                            None,
-                            usuario,
-                        ),
+                if borrar:
+                    cur.executemany(
+                        """DELETE FROM arqueo_caja_terreno
+                           WHERE sucursal_id=%s AND fecha=%s AND caja=%s AND canal_norm=%s""",
+                        borrar,
+                    )
+                if upserts:
+                    cur.executemany(
+                        """INSERT INTO arqueo_caja_terreno
+                        (sucursal_id, fecha, caja, canal_raw, canal_norm, monto, propina, notas, usuario)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        ON DUPLICATE KEY UPDATE
+                        canal_raw=VALUES(canal_raw), monto=VALUES(monto), propina=VALUES(propina),
+                        usuario=VALUES(usuario)""",
+                        upserts,
                     )
             conn.commit()
         except Exception as ex:
@@ -489,6 +856,23 @@ def terreno():
             )
         finally:
             conn.close()
+        _recordar_sucursal(sucursal_id)
+        despues = (request.form.get("despues") or "").strip()
+        if despues == "caja2" and caja == 1:
+            flash("Caja 1 guardada. Ahora cargá la Caja 2.", "success")
+            return redirect(
+                url_for("arqueo_caja.terreno", sucursal_id=sucursal_id, fecha=fecha.isoformat(), caja=2)
+            )
+        if despues == "cuadratura":
+            flash(f"Caja {caja} guardada.", "success")
+            return redirect(
+                url_for(
+                    "arqueo_caja.cuadratura",
+                    sucursal_id=sucursal_id,
+                    fecha=fecha.isoformat(),
+                    vista="dia",
+                )
+            )
         flash("Totales terreno guardados.", "success")
         return redirect(
             url_for(
@@ -500,7 +884,12 @@ def terreno():
         )
 
     capturas_agrupadas = []
-    filtro_suc = request.args.get("sucursal_id", type=int)
+    if "sucursal_id" in request.args:
+        filtro_suc = request.args.get("sucursal_id", type=int)
+        _recordar_sucursal(filtro_suc)
+    else:
+        # Primera entrada: abrir con la última sucursal usada ("Todas" envía sucursal_id vacío).
+        filtro_suc = _sucursal_recordada()
     filtro_fecha = _parse_fecha(request.args.get("fecha") or "")
     filtro_caja = request.args.get("caja", type=int) or None
     if filtro_caja not in (None, 1, 2):
@@ -553,8 +942,12 @@ def terreno():
     )
     caja_form_default = filtro_caja if filtro_caja in (1, 2) else caja_grilla
 
+    ref_nav = fecha_grilla or fecha_default
     return render_template(
         "arqueo_caja/terreno.html",
+        fecha_prev=(ref_nav - timedelta(days=1)).isoformat(),
+        fecha_next=(ref_nav + timedelta(days=1)).isoformat(),
+        hay_sistema_dia=any(r.get("esperado_num") for r in canales_filas),
         sucursales=sucursales,
         capturas_agrupadas=capturas_agrupadas,
         filtro_suc=filtro_suc,
@@ -863,51 +1256,31 @@ def _sort_detalle_auditoria(rows: List[dict], key: str, desc: bool) -> List[dict
     return sorted(rows, key=ks[key], reverse=desc)
 
 
-def _cuadratura_data(sucursal_id: int, fecha: date):
-    """Concilia sistema (sucursal/día) vs terreno sumando Caja 1 + Caja 2 por canal."""
-    conn = get_db_connection()
-    sistema_rows = []
-    detalle_sistema = []
+def _armar_cuadratura(sistema_rows, terreno_rows, detalle_sistema=None):
+    """Concilia sistema (sucursal/día) vs terreno sumando Caja 1 + Caja 2 por canal.
+
+    sistema_rows: dicts desc_cta, debe, haber en orden de id (define el texto muestra).
+    terreno_rows: dicts canal_norm, canal_raw, monto, notas, propina, caja ordenados por caja, canal_norm.
+    """
     terreno_map = {}
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """SELECT desc_cta, debe, haber FROM arqueo_caja_lineas
-                   WHERE sucursal_id = %s AND fec_compr = %s""",
-                (sucursal_id, fecha),
-            )
-            sistema_rows = cur.fetchall() or []
-            cur.execute(
-                """SELECT fec_compr, n_comp, cod_comp, desc_cta, debe, haber FROM arqueo_caja_lineas
-                   WHERE sucursal_id = %s AND fec_compr = %s ORDER BY n_comp, desc_cta, id""",
-                (sucursal_id, fecha),
-            )
-            detalle_sistema = cur.fetchall() or []
-            cur.execute(
-                """SELECT canal_norm, canal_raw, monto, notas, propina, caja FROM arqueo_caja_terreno
-                   WHERE sucursal_id = %s AND fecha = %s ORDER BY caja, canal_norm""",
-                (sucursal_id, fecha),
-            )
-            for r in cur.fetchall() or []:
-                cn = r["canal_norm"]
-                if cn not in terreno_map:
-                    terreno_map[cn] = {
-                        "monto": Decimal("0"),
-                        "canal_raw": r["canal_raw"],
-                        "notas": [],
-                        "propina_sum": Decimal("0"),
-                        "tiene_propina": False,
-                    }
-                entry = terreno_map[cn]
-                entry["monto"] += Decimal(str(r["monto"]))
-                if r.get("propina") is not None:
-                    entry["propina_sum"] += Decimal(str(r["propina"]))
-                    entry["tiene_propina"] = True
-                nota = (r.get("notas") or "").strip()
-                if nota:
-                    entry["notas"].append(nota)
-    finally:
-        conn.close()
+    for r in terreno_rows:
+        cn = r["canal_norm"]
+        if cn not in terreno_map:
+            terreno_map[cn] = {
+                "monto": Decimal("0"),
+                "canal_raw": r["canal_raw"],
+                "notas": [],
+                "propina_sum": Decimal("0"),
+                "tiene_propina": False,
+            }
+        entry = terreno_map[cn]
+        entry["monto"] += Decimal(str(r["monto"]))
+        if r.get("propina") is not None:
+            entry["propina_sum"] += Decimal(str(r["propina"]))
+            entry["tiene_propina"] = True
+        nota = (r.get("notas") or "").strip()
+        if nota:
+            entry["notas"].append(nota)
 
     terreno_agg = {}
     for cn, entry in terreno_map.items():
@@ -966,10 +1339,79 @@ def _cuadratura_data(sucursal_id: int, fecha: date):
         "total_diff": total_diff,
         "total_propina_terreno": total_propina,
         "notas_bundle": notas_bundle,
-        "detalle_sistema": detalle_sistema,
+        "detalle_sistema": detalle_sistema if detalle_sistema is not None else [],
         "hay_sistema": len(sistema_rows) > 0,
         "hay_terreno": len(terreno_map) > 0,
     }
+
+
+def _cuadratura_data(sucursal_id: int, fecha: date):
+    """Cuadratura de un día: 2 consultas (antes 3, una repetida)."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT id, fec_compr, n_comp, cod_comp, desc_cta, debe, haber FROM arqueo_caja_lineas
+                   WHERE sucursal_id = %s AND fec_compr = %s ORDER BY n_comp, desc_cta, id""",
+                (sucursal_id, fecha),
+            )
+            detalle_sistema = list(cur.fetchall() or [])
+            cur.execute(
+                """SELECT canal_norm, canal_raw, monto, notas, propina, caja FROM arqueo_caja_terreno
+                   WHERE sucursal_id = %s AND fecha = %s ORDER BY caja, canal_norm""",
+                (sucursal_id, fecha),
+            )
+            terreno_rows = cur.fetchall() or []
+    finally:
+        conn.close()
+    # El texto "muestra" de cada canal es el de la primera línea importada (orden id).
+    sistema_rows = sorted(detalle_sistema, key=lambda r: r["id"])
+    return _armar_cuadratura(sistema_rows, terreno_rows, detalle_sistema)
+
+
+def _a_fecha(v) -> date:
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return datetime.strptime(str(v)[:10], "%Y-%m-%d").date()
+
+
+def _datos_rango(sucursal_ids: List[int], desde: date, hasta: date):
+    """Sistema agregado por (sucursal, día, desc_cta) y terreno del rango, en 2 consultas.
+    Devuelve (sis, ter): dict (sucursal_id, fecha) -> lista de filas."""
+    sis, ter = {}, {}
+    if not sucursal_ids:
+        return sis, ter
+    ph = ",".join(["%s"] * len(sucursal_ids))
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            # GROUP BY binario: no mezcla textos que MySQL considera iguales (mayúsculas,
+            # tildes); normalizar_canal los une igual que antes al sumar por canal.
+            cur.execute(
+                f"""SELECT sucursal_id, fec_compr, MIN(desc_cta) AS desc_cta,
+                           SUM(debe) AS debe, SUM(haber) AS haber, MIN(id) AS mid
+                    FROM arqueo_caja_lineas
+                    WHERE sucursal_id IN ({ph}) AND fec_compr BETWEEN %s AND %s
+                    GROUP BY sucursal_id, fec_compr, CAST(desc_cta AS BINARY)
+                    ORDER BY mid""",
+                (*sucursal_ids, desde, hasta),
+            )
+            for r in cur.fetchall() or []:
+                sis.setdefault((r["sucursal_id"], _a_fecha(r["fec_compr"])), []).append(r)
+            cur.execute(
+                f"""SELECT sucursal_id, fecha, canal_norm, canal_raw, monto, notas, propina, caja
+                    FROM arqueo_caja_terreno
+                    WHERE sucursal_id IN ({ph}) AND fecha BETWEEN %s AND %s
+                    ORDER BY sucursal_id, fecha, caja, canal_norm""",
+                (*sucursal_ids, desde, hasta),
+            )
+            for r in cur.fetchall() or []:
+                ter.setdefault((r["sucursal_id"], _a_fecha(r["fecha"])), []).append(r)
+    finally:
+        conn.close()
+    return sis, ter
 
 
 @arqueo_caja_bp.route("/cuadratura", methods=["GET"])
@@ -982,6 +1424,17 @@ def cuadratura():
     vista = (request.args.get("vista") or "dia").strip().lower()
     if vista not in ("dia", "semana"):
         vista = "dia"
+    # Sin parámetros: precargar el formulario (última sucursal + ayer) sin consultar.
+    sucursal_form = sucursal_id
+    fecha_form = fecha
+    if not request.args:
+        sucursal_form = _sucursal_recordada()
+        fecha_form = date.today() - timedelta(days=1)
+    elif sucursal_id:
+        _recordar_sucursal(sucursal_id)
+    paso = 7 if vista == "semana" else 1
+    fecha_prev = (fecha - timedelta(days=paso)).isoformat() if fecha else ""
+    fecha_next = (fecha + timedelta(days=paso)).isoformat() if fecha else ""
     data = None
     semana_filas = []
     suma_semana_diff = Decimal("0")
@@ -995,9 +1448,12 @@ def cuadratura():
             lunes_iso = lunes.isoformat()
             domingo_iso = domingo.isoformat()
             es = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+            sis_r, ter_r = _datos_rango([sucursal_id], lunes, domingo)
             for i in range(7):
                 d = lunes + timedelta(days=i)
-                dd = _cuadratura_data(sucursal_id, d)
+                dd = _armar_cuadratura(
+                    sis_r.get((sucursal_id, d), []), ter_r.get((sucursal_id, d), [])
+                )
                 hay = dd["hay_sistema"] or dd["hay_terreno"]
                 td = dd["total_diff"]
                 tp = dd.get("total_propina_terreno", Decimal("0"))
@@ -1033,6 +1489,10 @@ def cuadratura():
         sucursales=sucursales,
         sucursal_id=sucursal_id,
         fecha=fecha.isoformat() if fecha else "",
+        sucursal_form=sucursal_form,
+        fecha_form=fecha_form.isoformat() if fecha_form else "",
+        fecha_prev=fecha_prev,
+        fecha_next=fecha_next,
         vista=vista,
         data=data,
         semana_filas=semana_filas,
@@ -1300,13 +1760,13 @@ def tipos_pago_config():
     if not grupos:
         grupos = [{"id": "", "label": "", "sort": 1, "canales": []}]
     filas_ui = []
-    for g in grupos:
+    for grp in grupos:
         filas_ui.append(
             {
-                "id": g.get("id", ""),
-                "label": g.get("label", ""),
-                "sort": g.get("sort", 9999),
-                "canales_csv": ", ".join(g.get("canales") or []),
+                "id": grp.get("id", ""),
+                "label": grp.get("label", ""),
+                "sort": grp.get("sort", 9999),
+                "canales_csv": ", ".join(grp.get("canales") or []),
             }
         )
     return render_template(

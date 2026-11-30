@@ -28,41 +28,64 @@
             <option value="2" {% if (mostrar_grilla and caja_grilla == 2) or (not mostrar_grilla and caja_form_default == 2) %}selected{% endif %}>Caja 2</option>
           </select>
         </div>
-        <div class="col-md-3">
+        <div class="col-md-4">
           <label class="form-label text-white">Fecha</label>
-          <input type="date" name="fecha" value="{{ fecha_form_val }}" class="form-control bg-secondary text-white border-secondary" required>
+          <div class="input-group">
+            {% if filtro_suc %}
+            <a class="btn btn-outline-light nav-fecha" title="Día anterior" href="{{ url_for('arqueo_caja.terreno', sucursal_id=filtro_suc, fecha=fecha_prev, caja=caja_grilla) }}"><i class="bi bi-chevron-left"></i></a>
+            {% endif %}
+            <input type="date" name="fecha" value="{{ fecha_form_val }}" class="form-control bg-secondary text-white border-secondary" required>
+            {% if filtro_suc %}
+            <a class="btn btn-outline-light nav-fecha" title="Día siguiente" href="{{ url_for('arqueo_caja.terreno', sucursal_id=filtro_suc, fecha=fecha_next, caja=caja_grilla) }}"><i class="bi bi-chevron-right"></i></a>
+            {% endif %}
+          </div>
         </div>
       </form>
     </div>
   </div>
 
   {% if mostrar_grilla and filtro_suc and fecha_grilla %}
+  {% set otra = 2 if caja_grilla == 1 else 1 %}
   <div class="card bg-dark border-secondary mb-4">
-    <div class="card-header text-white border-secondary">Montos por canal <small class="text-muted">(Enter: monto → propina → siguiente fila)</small></div>
+    <div class="card-header text-white border-secondary d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>Montos por canal — <strong>Caja {{ caja_grilla }}</strong> <small class="text-muted">(Enter: monto → propina → siguiente fila)</small></span>
+      {% if canales_filas %}
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="ocultarSinMov">
+        <label class="form-check-label small text-muted" for="ocultarSinMov">Ocultar canales sin movimiento este día</label>
+      </div>
+      {% endif %}
+    </div>
     <div class="card-body">
       {% if not canales_filas %}
       <p class="text-warning mb-0">No hay canales: no hay <code>desc_cta</code> en import global ni captura previa en terreno para esta caja/fecha. Importá un Excel o revisá otra fecha.</p>
       {% else %}
+      {% if not hay_sistema_dia %}
+      <div class="alert alert-warning py-2 small">No hay movimientos importados de sistema para esta sucursal y fecha: la columna <strong>Esperado</strong> queda vacía. Podés cargar igual y revisar la cuadratura cuando se importe el Excel.</div>
+      {% endif %}
       <form method="post" id="formGrillaTerreno">
         <input type="hidden" name="bulk_terreno" value="1">
         <input type="hidden" name="sucursal_id" value="{{ filtro_suc }}">
         <input type="hidden" name="fecha" value="{{ fecha_grilla }}">
         <input type="hidden" name="caja" value="{{ caja_grilla }}">
         <div class="table-responsive">
-          <table class="table table-dark table-sm align-middle">
+          <table class="table table-dark table-sm align-middle" id="tablaGrilla">
             <thead>
               <tr>
                 <th>Canal</th>
-                <th class="text-end text-muted small" style="min-width:7rem">Esperado sistema</th>
-                <th class="text-end" style="min-width:9rem">Monto terreno</th>
+                <th class="text-end text-muted small" style="min-width:7rem">Esperado sistema<br><span class="fw-normal">(día, ambas cajas)</span></th>
+                <th class="text-end text-muted small" style="min-width:7rem">Caja {{ otra }}<br><span class="fw-normal">(ya guardado)</span></th>
+                <th class="text-end" style="min-width:9rem">Monto Caja {{ caja_grilla }}</th>
                 <th class="text-end" style="min-width:7rem">Propina (info)</th>
+                <th class="text-end small" style="min-width:8rem">Diferencia<br><span class="fw-normal text-muted">C1+C2 − sistema</span></th>
               </tr>
             </thead>
             <tbody>
               {% for row in canales_filas %}
-              <tr>
+              <tr class="fila-canal" data-esperado="{{ row.esperado_num }}" data-otra="{{ row.otra_caja_num }}">
                 <td class="fw-semibold text-white">{{ row.etiqueta }}</td>
                 <td class="text-end text-muted font-monospace">{{ row.esperado_display }}</td>
+                <td class="text-end text-muted font-monospace">{{ row.otra_caja_display }}</td>
                 <td>
                   <input type="hidden" name="canon_norm" value="{{ row.canonical_norm }}">
                   <input type="text" name="monto" class="form-control form-control-sm bg-secondary text-white border-secondary text-end monto-canal grilla-focus" inputmode="decimal" autocomplete="off" value="{% if row.monto_pref %}{{ row.monto_pref }}{% endif %}">
@@ -70,19 +93,30 @@
                 <td>
                   <input type="text" name="propina" class="form-control form-control-sm bg-secondary text-white border-secondary text-end grilla-focus" inputmode="decimal" autocomplete="off" value="{% if row.propina_pref %}{{ row.propina_pref }}{% endif %}">
                 </td>
+                <td class="text-end font-monospace celda-diff"></td>
               </tr>
               {% endfor %}
             </tbody>
             <tfoot>
               <tr class="table-secondary text-dark">
-                <th colspan="2" class="text-end">Suma montos terreno</th>
+                <th class="text-end">Totales</th>
+                <th class="text-end" id="totEsperado">0</th>
+                <th class="text-end" id="totOtra">0</th>
                 <th class="text-end" id="sumaMontosTerreno">0</th>
                 <th></th>
+                <th class="text-end" id="totDiff">0</th>
               </tr>
             </tfoot>
           </table>
         </div>
-        <button type="submit" class="btn btn-success mt-2">Guardar todo</button>
+        <p class="text-muted small mb-2">La diferencia compara lo ingresado en esta caja más lo ya guardado en la Caja {{ otra }} contra el sistema del día. Mientras falte una caja, es normal que salga en rojo.</p>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          <button type="submit" name="despues" value="" class="btn btn-success">Guardar</button>
+          {% if caja_grilla == 1 %}
+          <button type="submit" name="despues" value="caja2" class="btn btn-outline-success">Guardar y pasar a Caja 2 <i class="bi bi-arrow-right"></i></button>
+          {% endif %}
+          <button type="submit" name="despues" value="cuadratura" class="btn btn-outline-info">Guardar y ver cuadratura del día <i class="bi bi-calculator"></i></button>
+        </div>
       </form>
       {% endif %}
     </div>
@@ -145,44 +179,124 @@
 </div>
 <script>
 (function () {
+  var form = document.getElementById('formGrillaTerreno');
+  var dirty = false;
+  function marcarSucio() { dirty = true; }
+  function confirmarSalida() {
+    return !dirty || confirm('Hay montos sin guardar en la grilla. ¿Salir sin guardar?');
+  }
+
   var bar = document.getElementById('filtroTerrenoBar');
   if (bar) {
     bar.querySelectorAll('select, input[type="date"]').forEach(function (el) {
-      el.addEventListener('change', function () { bar.submit(); });
+      var previo = el.value;
+      el.addEventListener('focus', function () { previo = el.value; });
+      el.addEventListener('change', function () {
+        if (!confirmarSalida()) { el.value = previo; return; }
+        dirty = false;
+        bar.submit();
+      });
     });
   }
+  document.querySelectorAll('a.nav-fecha').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      if (!confirmarSalida()) { e.preventDefault(); return; }
+      dirty = false;
+    });
+  });
+  window.addEventListener('beforeunload', function (e) {
+    if (dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // Mismo criterio que el servidor: coma = decimal; "15.000" (grupos de 3) = miles.
   function parseChileNum(s) {
-    if (!s || !String(s).trim()) return 0;
+    if (s === undefined || s === null || !String(s).trim()) return 0;
     var t = String(s).trim().replace(/\$/g, '').replace(/\s/g, '');
     if (t.indexOf(',') >= 0) {
       t = t.replace(/\./g, '').replace(',', '.');
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) {
+      t = t.replace(/\./g, '');
     }
     var n = parseFloat(t);
     return isNaN(n) ? 0 : n;
   }
-  function recalcSuma() {
-    var sum = 0;
-    document.querySelectorAll('.monto-canal').forEach(function (inp) {
-      sum += parseChileNum(inp.value);
+  function tieneValor(s) { return s !== undefined && s !== null && String(s).trim() !== ''; }
+
+  function recalc() {
+    var sumEsta = 0, sumEsp = 0, sumOtra = 0, sumDiff = 0;
+    document.querySelectorAll('#tablaGrilla tr.fila-canal').forEach(function (tr) {
+      var inp = tr.querySelector('.monto-canal');
+      var esp = tr.dataset.esperado, otra = tr.dataset.otra;
+      var vEsta = parseChileNum(inp.value), vEsp = parseChileNum(esp), vOtra = parseChileNum(otra);
+      sumEsta += vEsta; sumEsp += vEsp; sumOtra += vOtra;
+      var celda = tr.querySelector('.celda-diff');
+      var hay = tieneValor(esp) || tieneValor(otra) || tieneValor(inp.value);
+      tr.dataset.conMov = hay ? '1' : '0';
+      if (!hay) { celda.textContent = ''; celda.className = 'text-end font-monospace celda-diff'; return; }
+      var d = Math.round(vEsta + vOtra - vEsp);
+      sumDiff += d;
+      celda.textContent = d === 0 ? 'OK' : HuenteFmt.pesoConSigno(d);
+      celda.className = 'text-end font-monospace celda-diff fw-semibold ' + (d === 0 ? 'text-success' : 'text-danger');
     });
-    var el = document.getElementById('sumaMontosTerreno');
-    if (el) {
-      el.textContent = HuenteFmt.peso(sum);
+    var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = HuenteFmt.peso(v); };
+    set('sumaMontosTerreno', sumEsta); set('totEsperado', sumEsp); set('totOtra', sumOtra);
+    var td = document.getElementById('totDiff');
+    if (td) {
+      var r = Math.round(sumDiff);
+      td.textContent = r === 0 ? 'OK' : HuenteFmt.pesoConSigno(r);
+      td.className = 'text-end ' + (r === 0 ? 'text-success' : 'text-danger');
     }
+    aplicarFiltro();
   }
-  document.querySelectorAll('.monto-canal').forEach(function (inp) {
-    inp.addEventListener('input', recalcSuma);
-  });
-  var focusList = Array.prototype.slice.call(document.querySelectorAll('#formGrillaTerreno .grilla-focus'));
-  focusList.forEach(function (inp) {
-    inp.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      var i = focusList.indexOf(inp);
-      if (i >= 0 && i < focusList.length - 1) focusList[i + 1].focus();
+
+  var chk = document.getElementById('ocultarSinMov');
+  var LS = 'arqueo_terreno_ocultar_sin_mov';
+  function aplicarFiltro() {
+    var ocultar = chk && chk.checked;
+    document.querySelectorAll('#tablaGrilla tr.fila-canal').forEach(function (tr) {
+      var inputFoco = tr.contains(document.activeElement);
+      tr.classList.toggle('d-none', !!ocultar && tr.dataset.conMov !== '1' && !inputFoco);
     });
-  });
-  recalcSuma();
+  }
+  if (chk) {
+    try { chk.checked = localStorage.getItem(LS) === '1'; } catch (e) {}
+    chk.addEventListener('change', function () {
+      try { localStorage.setItem(LS, chk.checked ? '1' : '0'); } catch (e) {}
+      aplicarFiltro();
+    });
+  }
+
+  if (form) {
+    form.querySelectorAll('input[type="text"]').forEach(function (inp) {
+      inp.addEventListener('input', function () { marcarSucio(); recalc(); });
+    });
+    form.addEventListener('submit', function (e) {
+      if (form.dataset.enviando === '1') { e.preventDefault(); return; }
+      form.dataset.enviando = '1';
+      dirty = false;
+      var btn = e.submitter;
+      if (btn && btn.name) {
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = btn.name; h.value = btn.value;
+        form.appendChild(h);
+      }
+      setTimeout(function () {
+        form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        if (btn) btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Guardando…';
+      }, 0);
+    });
+    // Enter avanza al siguiente campo visible.
+    form.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || !e.target.classList.contains('grilla-focus')) return;
+      e.preventDefault();
+      var lista = Array.prototype.filter.call(form.querySelectorAll('.grilla-focus'), function (el) {
+        return el.offsetParent !== null;
+      });
+      var i = lista.indexOf(e.target);
+      if (i >= 0 && i < lista.length - 1) lista[i + 1].focus();
+    });
+  }
+  recalc();
 })();
 </script>
 {% endblock %}

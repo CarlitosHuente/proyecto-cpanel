@@ -13,7 +13,7 @@
       <select name="sucursal_id" class="form-select bg-secondary text-white border-secondary" required>
         <option value="">— Elegir —</option>
         {% for s in sucursales %}
-          <option value="{{ s.sucursal_id }}" {% if sucursal_id == s.sucursal_id %}selected{% endif %}>{{ s.nombre_sucursal }}</option>
+          <option value="{{ s.sucursal_id }}" {% if sucursal_form == s.sucursal_id %}selected{% endif %}>{{ s.nombre_sucursal }}</option>
         {% endfor %}
       </select>
     </div>
@@ -26,12 +26,21 @@
     </div>
     <div class="col-md-3">
       <label class="form-label text-white">{% if vista == 'semana' %}Semana que contiene{% else %}Fecha{% endif %}</label>
-      <input type="date" name="fecha" value="{{ fecha }}" class="form-control bg-secondary text-white border-secondary" required>
+      <input type="date" name="fecha" value="{{ fecha_form }}" class="form-control bg-secondary text-white border-secondary" required>
     </div>
     <div class="col-md-2">
       <button type="submit" class="btn btn-danger w-100">Ver</button>
     </div>
   </form>
+  {% if sucursal_id and fecha %}
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-light" href="{{ url_for('arqueo_caja.cuadratura', sucursal_id=sucursal_id, fecha=fecha_prev, vista=vista) }}"><i class="bi bi-chevron-left"></i> {% if vista == 'semana' %}Semana anterior{% else %}Día anterior{% endif %}</a>
+    <a class="btn btn-sm btn-outline-light" href="{{ url_for('arqueo_caja.cuadratura', sucursal_id=sucursal_id, fecha=fecha_next, vista=vista) }}">{% if vista == 'semana' %}Semana siguiente{% else %}Día siguiente{% endif %} <i class="bi bi-chevron-right"></i></a>
+    {% if vista == 'dia' %}
+    <a class="btn btn-sm btn-outline-info" href="{{ url_for('arqueo_caja.cuadratura', sucursal_id=sucursal_id, fecha=fecha, vista='semana') }}">Ver semana</a>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if vista == 'semana' and (not sucursal_id or not fecha) %}
   <p class="text-warning">Elegí sucursal y una fecha (sirve cualquier día de la semana que quieras revisar).</p>
   {% endif %}
@@ -73,9 +82,8 @@
             {% if d.hay_datos %}
             <a class="btn btn-sm btn-outline-danger" href="{{ url_for('arqueo_caja.cuadratura', sucursal_id=sucursal_id, fecha=d.fecha_iso, vista='dia') }}">Día</a>
             <a class="btn btn-sm btn-outline-info" href="{{ url_for('arqueo_caja.auditoria', sucursal_id=sucursal_id, fecha=d.fecha_iso) }}">Auditoría</a>
-            {% else %}
-            <span class="text-muted small">—</span>
             {% endif %}
+            <a class="btn btn-sm btn-outline-success" title="Captura terreno" href="{{ url_for('arqueo_caja.terreno', sucursal_id=sucursal_id, fecha=d.fecha_iso, caja=1) }}"><i class="bi bi-pencil-square"></i></a>
           </td>
         </tr>
         {% endfor %}
@@ -99,6 +107,8 @@
     <div class="d-flex flex-wrap gap-2 mb-3">
       <a class="btn btn-outline-info btn-sm" href="{{ url_for('arqueo_caja.auditoria', sucursal_id=sucursal_id, fecha=fecha) }}">Auditoría (detalle en pantalla)</a>
       <a class="btn btn-outline-warning btn-sm" href="{{ url_for('arqueo_caja.export_auditoria_xlsx', sucursal_id=sucursal_id, fecha=fecha) }}">Descargar Excel</a>
+      <a class="btn btn-outline-success btn-sm" href="{{ url_for('arqueo_caja.terreno', sucursal_id=sucursal_id, fecha=fecha, caja=1) }}"><i class="bi bi-pencil-square me-1"></i>Editar Caja 1</a>
+      <a class="btn btn-outline-success btn-sm" href="{{ url_for('arqueo_caja.terreno', sucursal_id=sucursal_id, fecha=fecha, caja=2) }}"><i class="bi bi-pencil-square me-1"></i>Editar Caja 2</a>
     </div>
     <p class="text-muted small">Observaciones del día: se guardan en <code>notas</code> de cada canal en <strong>ambas cajas</strong> (mismo texto).</p>
     <form method="post" action="{{ url_for('arqueo_caja.terreno_bundle_notas') }}" class="row g-2 align-items-end mb-3">

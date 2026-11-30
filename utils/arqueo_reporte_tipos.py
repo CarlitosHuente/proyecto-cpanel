@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Literal, Optional
 from utils.arqueo_caja_canal_ui_config import etiqueta_canal
 from utils.arqueo_caja_import import normalizar_canal
 from utils.arqueo_tipo_pago_config import resolver_tipo_pago
-from utils.db import get_db_connection
+from utils.arqueo_db import conexion_arqueo as get_db_connection
 
 FuenteReporte = Literal["terreno", "sistema"]
 

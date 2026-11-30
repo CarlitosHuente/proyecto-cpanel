@@ -37,8 +37,19 @@ def _buffer_archivo_subido(archivo: BinaryIO) -> io.BytesIO:
     return buf
 
 
+_RE_MILES_PUNTO = re.compile(r"^-?\d{1,3}(\.\d{3})+$")
+
+
 def parse_monto_entrada(val) -> Decimal:
-    """Parseo de monto desde formulario (formato chileno con coma decimal opcional)."""
+    """Parseo de monto desde formulario (formato chileno con coma decimal opcional).
+
+    "15.000" o "1.234.567" (punto de miles, sin coma) se leen como miles: antes
+    "15.000" quedaba en 15. "15000.00" (decimal con punto) sigue igual.
+    """
+    if isinstance(val, str):
+        t = val.strip().replace("$", "").replace(" ", "")
+        if "," not in t and _RE_MILES_PUNTO.match(t):
+            val = t.replace(".", "")
     d = _parse_decimal(val)
     if d is None:
         raise ValueError("Monto inválido")
