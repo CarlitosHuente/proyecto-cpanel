@@ -246,6 +246,42 @@ def configuracion():
                            puntos=pts, responsables=resp, tipos=[t for t in L.RANGOS_TIPO if t != "Producto"])
 
 
+@locales_bp.route("/registros", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_CONFIG)
+def registros():
+    """Corrección manual de lecturas (jefatura): editar o excluir, con traza de quién y cuándo."""
+    try:
+        fecha = datetime.strptime(request.values.get("fecha", ""), "%Y-%m-%d").date()
+    except ValueError:
+        fecha = date.today()
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            sid, opciones = _sucursal_activa(cur)
+        if request.method == "POST" and sid:
+            lid = request.form.get("id", type=int)
+            accion = request.form.get("accion")
+            usuario = session.get("usuario", "")
+            if accion == "corregir":
+                err = L.corregir_lectura(conn, lid, sid, request.form.get("temperatura", ""),
+                                         request.form.get("accion_correctiva", ""),
+                                         request.form.get("responsable", ""), usuario)
+                flash(err or "Registro corregido.", "danger" if err else "success")
+            elif accion in ("excluir", "restaurar"):
+                L.excluir_lectura(conn, lid, sid, accion == "excluir", usuario)
+                flash("Registro excluido de los informes." if accion == "excluir" else "Registro restaurado.", "success")
+            return redirect(url_for("locales.registros", fecha=fecha.isoformat()) + (f"#r{lid}" if lid else ""))
+        with conn.cursor() as cur:
+            filas = L.lecturas_dia(cur, sid, fecha) if sid else []
+            nombre = L.nombre_sucursal(cur, sid) if sid else ""
+    finally:
+        conn.close()
+    turnos = dict((t[0], t[1]) for t in L.TURNOS)
+    return render_template("locales/registros.html", sucursal=nombre, opciones=opciones, fecha=fecha,
+                           hoy=date.today(), filas=filas, turnos=turnos)
+
+
 @locales_bp.route("/sincronizar", methods=["POST"])
 @login_requerido
 @permiso_modulo(P_CONFIG)

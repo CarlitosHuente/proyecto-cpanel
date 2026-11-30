@@ -1,0 +1,53 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Corregir registros{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=2">{% endblock %}
+{% block body %}
+<header class="e-bar">
+  <a class="e-back" href="{{ url_for('locales.configuracion') }}" aria-label="Volver a configuración">{{ ico('back', 24) }}</a>
+  <div class="e-bar-txt"><small>{{ sucursal }}</small><strong>Corregir registros</strong></div>
+</header>
+<main class="e-main l-cfg">
+  {% include "locales/_sucursal.html" %}
+  <form method="get" style="display:flex; gap:8px; align-items:center">
+    <label class="e-sub" for="f-dia">Día</label>
+    <input id="f-dia" type="date" name="fecha" value="{{ fecha.isoformat() }}" max="{{ hoy.isoformat() }}" class="l-sel" style="flex:1" onchange="this.form.submit()">
+    <noscript><button class="e-btn line" style="width:auto">Ver</button></noscript>
+  </form>
+  <span class="e-sub">Corrige la temperatura, la acción o el responsable. «Excluir» saca el registro de los informes SEREMI y del avance, sin borrarlo; cada cambio queda con tu usuario y la hora.</span>
+
+  {% set ns = namespace(turno=None) %}
+  {% for f in filas %}
+    {% if f.turno != ns.turno %}{% set ns.turno = f.turno %}<h2 class="l-sec-t">{{ turnos.get(f.turno, f.turno) }}</h2>{% endif %}
+    <section class="e-sec" id="r{{ f.id }}" style="gap:8px; {{ 'opacity:.55' if f.dudoso else '' }}{{ '; box-shadow: inset 0 0 0 2px #C42B2B' if f.fuera_rango and not f.dudoso else '' }}">
+      <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline">
+        <b style="font-size:15px">{{ f.nombre }}</b>
+        <span class="e-sub" style="font-size:12px; white-space:nowrap">{{ f.registrado_at.strftime('%H:%M') }} · {{ 'web' if f.origen == 'web' else 'AppSheet' }}</span>
+      </div>
+      <span class="e-sub" style="font-size:12px">Rango {{ f.rango_txt }}{% if f.usuario %} · {{ f.usuario }}{% endif %}{% if f.obs %} · Obs.: {{ f.obs }}{% endif %}{% if f.dudoso %} · <b style="color:#8A1C1C">Excluido</b>{% endif %}</span>
+      <form method="post" style="display:grid; grid-template-columns: 90px minmax(0,1fr); gap:6px 8px; align-items:center">
+        <input type="hidden" name="id" value="{{ f.id }}"><input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
+        <label class="e-sub" for="t{{ f.id }}">°C</label>
+        <input id="t{{ f.id }}" type="text" name="temperatura" value="{{ '%g'|format(f.temperatura) }}" inputmode="decimal" style="font-weight:700">
+        <label class="e-sub" for="a{{ f.id }}">Acción</label>
+        <input id="a{{ f.id }}" type="text" name="accion_correctiva" value="{{ f.accion or '' }}" maxlength="250" placeholder="(si estuvo fuera de rango)">
+        <label class="e-sub" for="p{{ f.id }}">Responsable</label>
+        <input id="p{{ f.id }}" type="text" name="responsable" value="{{ f.responsable or '' }}" maxlength="120">
+        <span></span>
+        <div style="display:flex; gap:8px">
+          <button class="e-btn dark" name="accion" value="corregir" style="height:42px; font-size:14px">Guardar</button>
+          {% if f.dudoso %}
+          <button class="e-btn line" name="accion" value="restaurar" style="height:42px">Restaurar</button>
+          {% else %}
+          <button class="e-btn line" name="accion" value="excluir" style="height:42px" formnovalidate onclick="return confirm('¿Excluir este registro de los informes?')">Excluir</button>
+          {% endif %}
+        </div>
+      </form>
+      {% if f.editado_por %}<span class="e-sub" style="font-size:12px">Corregido por {{ f.editado_por }} el {{ f.editado_at.strftime('%d/%m %H:%M') }}</span>{% endif %}
+    </section>
+  {% else %}
+  <div class="e-empty">No hay registros este día.</div>
+  {% endfor %}
+</main>
+{% endblock %}

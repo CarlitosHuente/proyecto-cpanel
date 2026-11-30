@@ -51,7 +51,10 @@
   </section>
   {% endfor %}
   {% if puede_config %}
-  <a class="e-btn line" href="{{ url_for('locales.configuracion') }}">Equipos, rangos y responsables</a>
+  <div class="e-links">
+    <a class="e-btn line" href="{{ url_for('locales.configuracion') }}">Configuración</a>
+    <a class="e-btn line" href="{{ url_for('locales.registros') }}">Corregir registros</a>
+  </div>
   {% endif %}
 </main>
 {% endblock %}

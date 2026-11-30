@@ -14,6 +14,7 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 - Tablas `loc_punto`, `loc_responsable`, `loc_temp_lectura` (se crean solas, catálogo sembrado desde la hoja Equipos).
 - Importación del historial de AppSheet (~23.900 lecturas de equipos y ~9.100 de productos) y sincronización cada 20 min mientras convivan.
 - Informes SEREMI de temperaturas leen desde la base.
+- Corrección manual de registros para jefatura (editar o excluir, con traza).
 
 ## 2026-11-30 — Entregas: aviso WhatsApp según estado y Retiro Costanera
 

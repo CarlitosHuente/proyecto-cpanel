@@ -203,6 +203,11 @@ def asegurar_tablas(conn) -> None:
     with conn.cursor() as cur:
         for ddl in DDL:
             cur.execute(ddl)
+        cur.execute("SHOW COLUMNS FROM loc_temp_lectura")
+        cols = {r["Field"] for r in (cur.fetchall() or [])}
+        if "editado_por" not in cols:
+            cur.execute("ALTER TABLE loc_temp_lectura ADD COLUMN editado_por VARCHAR(190) NULL, "
+                        "ADD COLUMN editado_at DATETIME NULL")
         cur.execute("SELECT COUNT(*) AS n FROM loc_punto")
         vacio = not (cur.fetchone() or {}).get("n")
     conn.commit()
@@ -380,3 +385,65 @@ def guardar_turno(conn, sucursal_id: int, fecha: date, turno: str, valores: Dict
 
 def clave_importada(*partes) -> str:
     return "as:" + hashlib.sha1("|".join(str(p) for p in partes).encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------- corrección manual (jefatura)
+
+
+def lecturas_dia(cur, sucursal_id: int, fecha: date) -> List[dict]:
+    """Todas las lecturas del día (web y AppSheet), incluidas las excluidas, para corregir."""
+    cur.execute(
+        """SELECT l.id, l.turno, l.registrado_at, l.temperatura, l.fuera_rango, l.accion, l.obs,
+                  l.responsable, l.usuario, l.origen, l.dudoso, l.editado_por, l.editado_at,
+                  p.nombre, p.clase, p.rango_min, p.rango_max
+           FROM loc_temp_lectura l JOIN loc_punto p ON p.id = l.punto_id
+           WHERE l.sucursal_id = %s AND l.fecha = %s
+           ORDER BY FIELD(l.turno, 'apertura', 'tarde', 'cierre'), p.clase = 'producto', p.orden, p.nombre,
+                    l.registrado_at""",
+        (sucursal_id, fecha),
+    )
+    filas = list(cur.fetchall() or [])
+    for f in filas:
+        f["temperatura"] = float(f["temperatura"])
+        f["rango_txt"] = f"{float(f['rango_min']):g} a {float(f['rango_max']):g} °C"
+    return filas
+
+
+def corregir_lectura(conn, lectura_id: int, sucursal_id: int, temp_txt: str, accion: str,
+                     responsable: str, usuario: str) -> Optional[str]:
+    """Corrige temperatura/acción/responsable. Devuelve un error o None."""
+    t = parse_temp(temp_txt)
+    if t is None:
+        return "Temperatura no válida."
+    if es_dudosa(t):
+        return f"{t} °C no parece real."
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT p.rango_min, p.rango_max FROM loc_temp_lectura l JOIN loc_punto p ON p.id = l.punto_id
+               WHERE l.id = %s AND l.sucursal_id = %s""",
+            (lectura_id, sucursal_id),
+        )
+        r = cur.fetchone()
+        if not r:
+            return "Registro no encontrado."
+        fuera = fuera_de_rango(t, r["rango_min"], r["rango_max"])
+        cur.execute(
+            """UPDATE loc_temp_lectura SET temperatura = %s, fuera_rango = %s, accion = %s, responsable = %s,
+                      dudoso = 0, editado_por = %s, editado_at = %s
+               WHERE id = %s AND sucursal_id = %s""",
+            (t, 1 if fuera else 0, (accion or "").strip()[:255] or None, (responsable or "").strip()[:120] or None,
+             usuario, datetime.now(), lectura_id, sucursal_id),
+        )
+    conn.commit()
+    return None
+
+
+def excluir_lectura(conn, lectura_id: int, sucursal_id: int, excluir: bool, usuario: str) -> None:
+    """Excluye (o restaura) un registro de informes y avance. No se borra: queda la traza."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE loc_temp_lectura SET dudoso = %s, editado_por = %s, editado_at = %s
+               WHERE id = %s AND sucursal_id = %s""",
+            (1 if excluir else 0, usuario, datetime.now(), lectura_id, sucursal_id),
+        )
+    conn.commit()
