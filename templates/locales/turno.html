@@ -1,0 +1,70 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% import "locales/_campos.html" as c with context %}
+{% block title %}Cambio de turno{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=4">{% endblock %}
+{% block body %}
+{{ c.cabecera('Cambio de turno', sucursal) }}
+<div class="e-main" style="gap:10px">
+  {% include "locales/_sucursal.html" %}
+  <form method="post" enctype="multipart/form-data" id="form-mod" data-modulo="turno" data-borrador="loc-turno" style="display:flex; flex-direction:column; gap:10px">
+    <div class="l-box">
+      {{ c.responsable(responsables, form.responsable) }}
+      <button type="button" class="e-btn line" data-todo-bien>{{ ico('check', 20) }} Marcar todo «Bien»</button>
+      <small class="e-sub">Si algo no está bien, marca «Observación», anótala y saca una foto (obligatoria).</small>
+    </div>
+    {% for cod, label in items %}
+    {% set est = form.get('estado_' ~ cod) %}
+    <div class="l-item {{ 'obs' if est == 'obs' }}" data-item="{{ cod }}">
+      <div class="l-item-top">
+        <b>{{ label }}</b>
+        <label class="l-opc bien"><input type="radio" name="estado_{{ cod }}" value="bien" required {% if est == 'bien' %}checked{% endif %}><span>Bien</span></label>
+        <label class="l-opc mal"><input type="radio" name="estado_{{ cod }}" value="obs" {% if est == 'obs' %}checked{% endif %}><span>Observación</span></label>
+      </div>
+      <div class="l-item-det" data-item-det {% if est != 'obs' %}hidden{% endif %}>
+        <input type="text" name="obs_{{ cod }}" class="l-in" maxlength="250" placeholder="¿Qué pasa con {{ label|lower }}?" value="{{ form.get('obs_' ~ cod, '') }}">
+        {{ c.foto('foto_' ~ cod, 'Foto (obligatoria)', true) }}
+      </div>
+    </div>
+    {% endfor %}
+    <div class="l-box">
+      <label class="l-campo">Observación general (opcional)
+        <textarea name="obs_general" class="l-in" maxlength="500" rows="2">{{ form.obs_general or '' }}</textarea>
+      </label>
+      {{ c.cuando(puede_config, ahora, form.cuando) }}
+    </div>
+  </form>
+
+  {% if historial %}
+  <h2 class="l-sec-t">Últimos cambios de turno</h2>
+  <div class="l-hist">
+    {% for r in historial %}
+    <div class="l-hist-row {{ 'excl' if r.dudoso }}" id="r{{ r.id }}">
+      <div class="l-hist-top">
+        <b>{{ r.responsable or '—' }}</b>
+        <span class="l-tag {{ 'arm' if r.n_obs else 'ok' }}">{{ r.n_obs ~ ' con obs.' if r.n_obs else 'Todo bien' }}</span>
+        <small>{{ r.registrado_at.strftime('%d/%m %H:%M') }}</small>
+      </div>
+      {% if r.n_obs or r.obs_general %}
+      <details class="l-hist-det"><summary>Ver detalle</summary>
+        <small>
+        {% for i in r['items'] if i.estado == 'obs' %}<div>• <b>{{ i.label }}:</b> {{ i.obs }}
+          {% if r.fotos.get(i.item) %} <a href="{{ url_for('locales.ver_foto', foto_id=r.fotos[i.item].id) }}" target="_blank">foto</a>{% endif %}</div>{% endfor %}
+        {% if r.obs_general %}<div>• {{ r.obs_general }}</div>{% endif %}
+        </small>
+      </details>
+      {% endif %}
+      {% if r.origen == 'appsheet' %}<small>AppSheet</small>{% endif %}
+      {{ c.excluir('turno', r) }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+<footer class="e-foot">
+  <span class="e-sub" style="text-align:center" data-resumen></span>
+  <button type="submit" form="form-mod" class="e-btn ok big" data-guardar>Guardar cambio de turno</button>
+</footer>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=3"></script>
+{% endblock %}

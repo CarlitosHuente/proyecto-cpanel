@@ -1,0 +1,63 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% import "locales/_campos.html" as c with context %}
+{% block title %}Cambio de aceite{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=4">{% endblock %}
+{% block body %}
+{{ c.cabecera('Cambio de aceite', sucursal) }}
+<div class="e-main" style="gap:12px">
+  {% include "locales/_sucursal.html" %}
+  <div class="l-estado" aria-label="Últimos registros">
+    {% for t in tipos %}{% set e = estado[t] %}
+    <div class="{{ 'alerta' if t == 'Cambio' and e and e.dias >= 7 }}">
+      <small>Último {{ t|lower }}</small>
+      {% if e %}<b>{% if e.dias == 0 %}Hoy{% elif e.dias == 1 %}Ayer{% else %}Hace {{ e.dias }} d{% endif %}</b>
+      <small>{{ e.registrado_at.strftime('%d/%m %H:%M') }}{% if e.litros %} · {{ '%g'|format(e.litros|float) }} L{% endif %}</small>
+      {% else %}<b>—</b><small>Sin registros</small>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <form method="post" class="l-box" id="form-mod" data-modulo="aceite" data-borrador="loc-aceite">
+    <span class="l-lbl-t">Equipo: {{ equipo }}</span>
+    <div class="l-opciones" role="radiogroup" aria-label="¿Qué se hizo?">
+      {% set ayuda = {'Relleno': 'agregar aceite', 'Filtrado': 'filtrar el mismo', 'Cambio': 'aceite nuevo'} %}
+      {% for t in tipos %}
+      <label class="l-opc"><input type="radio" name="tipo" value="{{ t }}" required {% if form.tipo == t %}checked{% endif %}><span>{{ t }}<small>{{ ayuda[t] }}</small></span></label>
+      {% endfor %}
+    </div>
+    <label class="l-campo">Litros <span data-litros-opc hidden style="font-weight:400">(opcional en filtrado)</span>
+      <input type="text" name="litros" class="l-in" inputmode="decimal" autocomplete="off" placeholder="0" value="{{ form.litros or '' }}" data-litros>
+    </label>
+    <div class="l-chips" aria-label="Litros rápidos">
+      {% for n in (2, 3, 5, 10, 20) %}<button type="button" data-chip="{{ n }}">{{ n }} L</button>{% endfor %}
+    </div>
+    {{ c.responsable(responsables, form.responsable) }}
+    <label class="l-campo">Observación (opcional)
+      <input type="text" name="obs" class="l-in" maxlength="250" value="{{ form.obs or '' }}">
+    </label>
+    {{ c.cuando(puede_config, ahora, form.cuando) }}
+  </form>
+
+  {% if historial %}
+  <h2 class="l-sec-t">Últimos registros</h2>
+  <div class="l-hist">
+    {% for r in historial %}
+    <div class="l-hist-row {{ 'excl' if r.dudoso }}" id="r{{ r.id }}">
+      <div class="l-hist-top">
+        <b>{{ r.tipo }}{% if r.litros %} · {{ '%g'|format(r.litros|float) }} L{% endif %}</b>
+        <small>{{ r.registrado_at.strftime('%d/%m %H:%M') }}</small>
+      </div>
+      <small>{{ r.responsable or '—' }}{% if r.obs %} · {{ r.obs }}{% endif %}{% if r.origen == 'appsheet' %} · AppSheet{% endif %}</small>
+      {{ c.excluir('aceite', r) }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+<footer class="e-foot">
+  <button type="submit" form="form-mod" class="e-btn ok big" data-guardar>Guardar</button>
+</footer>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=3"></script>
+{% endblock %}

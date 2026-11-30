@@ -16,7 +16,7 @@ seremi_bp = Blueprint("seremi", __name__, url_prefix="/seremi")
 
 # --- NUEVA FUNCIÓN INTELIGENTE ---
 def _datos(hoja):
-    """Temperaturas desde la base (Huente Locales); el resto sigue desde la planilla."""
+    """Temperaturas, cambio de aceite y recepción desde la base (Huente Locales); el resto desde la planilla."""
     if locales_seremi.desde_db(hoja):
         return locales_seremi.dataframe(hoja)
     return obtener_datos(hoja)
@@ -345,7 +345,7 @@ def cambio_aceite():
     if sucursal_activa is None:
         return render_template("403.html"), 403
 
-    df = _aplicar_fechas(obtener_datos("cambio_aceite"), "cambio_aceite")
+    df = _aplicar_fechas(_datos("cambio_aceite"), "cambio_aceite")
     mes, año, años = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df = _filtrar_periodo(df, mes, año)
@@ -383,7 +383,7 @@ def recepcion_mercaderia():
     if sucursal_activa is None:
         return render_template("403.html"), 403
 
-    df = _aplicar_fechas(obtener_datos("recepcion_mercaderia"), "recepcion_mercaderia")
+    df = _aplicar_fechas(_datos("recepcion_mercaderia"), "recepcion_mercaderia")
     mes, año, años = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df_a_procesar = _filtrar_periodo(df, mes, año)
@@ -633,7 +633,7 @@ def imprimir_cambio_aceite():
     if sucursal_activa is None:
         return "Acceso Denegado", 403
 
-    df = _aplicar_fechas(obtener_datos("cambio_aceite"), "cambio_aceite")
+    df = _aplicar_fechas(_datos("cambio_aceite"), "cambio_aceite")
     mes, año, _ = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df = _filtrar_periodo(df, mes, año)
@@ -661,7 +661,7 @@ def imprimir_recepcion_mercaderia():
     if sucursal_activa is None:
         return "Acceso Denegado", 403
 
-    df = _aplicar_fechas(obtener_datos("recepcion_mercaderia"), "recepcion_mercaderia")
+    df = _aplicar_fechas(_datos("recepcion_mercaderia"), "recepcion_mercaderia")
     mes, año, _ = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df_a_procesar = _filtrar_periodo(df, mes, año)

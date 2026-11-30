@@ -1,0 +1,85 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% import "locales/_campos.html" as c with context %}
+{% block title %}Recepción de mercadería{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=4">{% endblock %}
+{% macro sino(nombre, valor, si_mal) -%}
+<div class="l-opciones" style="grid-template-columns:1fr 1fr">
+  <label class="l-opc {{ 'mal' if si_mal else 'bien' }}"><input type="radio" name="{{ nombre }}" value="si" required {% if valor == 'si' %}checked{% endif %}><span>Sí</span></label>
+  <label class="l-opc {{ 'bien' if si_mal else 'mal' }}"><input type="radio" name="{{ nombre }}" value="no" {% if valor == 'no' %}checked{% endif %}><span>No</span></label>
+</div>
+{%- endmacro %}
+{% block body %}
+{{ c.cabecera('Recepción de mercadería', sucursal) }}
+<div class="e-main" style="gap:12px">
+  {% include "locales/_sucursal.html" %}
+  <form method="post" enctype="multipart/form-data" id="form-mod" data-modulo="recepcion" data-borrador="loc-recepcion"
+        data-hoy="{{ hoy.isoformat() }}" data-temp-max="{{ temp_max }}" style="display:flex; flex-direction:column; gap:12px">
+    <div class="l-box">
+      <span class="l-lbl-t">Producto</span>
+      <div class="l-opciones">
+        {% for p in productos %}
+        <label class="l-opc"><input type="radio" name="producto" value="{{ p }}" required {% if form.producto == p %}checked{% endif %}><span>{{ p }}</span></label>
+        {% endfor %}
+      </div>
+      <input type="text" name="producto_otro" class="l-in" maxlength="60" placeholder="¿Qué producto?" value="{{ form.producto_otro or '' }}" data-si="producto=Otro" hidden>
+      <div class="l-dos">
+        <label>Cantidad<input type="text" name="cantidad" class="l-in" inputmode="decimal" required value="{{ form.cantidad or '' }}"></label>
+        <label>Lote<input type="text" name="lote" class="l-in" maxlength="40" value="{{ form.lote or '' }}"></label>
+        <label>Elaboración<input type="date" name="elaboracion" class="l-in" max="{{ hoy.isoformat() }}" value="{{ form.elaboracion or '' }}" data-elab></label>
+        <label>Vencimiento<input type="date" name="vencimiento" class="l-in" required value="{{ form.vencimiento or '' }}" data-venc></label>
+      </div>
+      <span class="l-aviso-campo" data-aviso-venc hidden></span>
+      <label class="l-campo">Temperatura al recibir (°C, máx. {{ '%g'|format(temp_max) }})
+        <input type="text" name="temperatura" class="l-in" inputmode="decimal" autocomplete="off" value="{{ form.temperatura or '' }}" data-temp-rec>
+      </label>
+    </div>
+
+    <div class="l-box">
+      <span class="l-lbl-t">¿Envase dañado?</span>{{ sino('envase_danado', form.envase_danado, true) }}
+      <span class="l-lbl-t">¿Llegó limpio?</span>{{ sino('limpio', form.limpio, false) }}
+      <span class="l-lbl-t">Foto de la guía o del producto (opcional)</span>
+      {{ c.foto('foto', 'Sacar foto') }}
+    </div>
+
+    <div class="l-box">
+      <span class="l-lbl-t">Resultado</span>
+      <div class="l-opciones" style="grid-template-columns:1fr 1fr">
+        <label class="l-opc bien"><input type="radio" name="resultado" value="Aceptado" required {% if form.resultado == 'Aceptado' %}checked{% endif %}><span>Aceptar</span></label>
+        <label class="l-opc mal"><input type="radio" name="resultado" value="Rechazado" {% if form.resultado == 'Rechazado' %}checked{% endif %}><span>Rechazar</span></label>
+      </div>
+      <input type="text" name="motivo" class="l-in" maxlength="250" placeholder="Motivo del rechazo" value="{{ form.motivo or '' }}" data-si="resultado=Rechazado" hidden>
+      {{ c.responsable(responsables, form.responsable) }}
+      {{ c.cuando(puede_config, ahora, form.cuando) }}
+    </div>
+  </form>
+
+  {% if historial %}
+  <h2 class="l-sec-t">Últimas recepciones</h2>
+  <div class="l-hist">
+    {% for r in historial %}
+    <div class="l-hist-row {{ 'excl' if r.dudoso }}" id="r{{ r.id }}">
+      <div class="l-hist-top">
+        <b>{{ r.producto }}{% if r.cantidad %} · {{ '%g'|format(r.cantidad|float) }}{% endif %}</b>
+        <span class="l-tag {{ 'ok' if r.resultado == 'Aceptado' else 'mal' }}">{{ r.resultado }}</span>
+        <small>{{ r.registrado_at.strftime('%d/%m %H:%M') }}</small>
+      </div>
+      <small>
+        {% if r.lote %}Lote {{ r.lote }} · {% endif %}{% if r.vencimiento %}Vence {{ r.vencimiento.strftime('%d/%m/%y') }} · {% endif %}
+        {% if r.temperatura is not none %}{{ '%g'|format(r.temperatura|float) }} °C · {% endif %}{{ r.responsable or '—' }}
+        {% if r.envase_danado %} · <span class="l-tag mal">envase dañado</span>{% endif %}{% if not r.limpio %} · <span class="l-tag arm">no limpio</span>{% endif %}
+        {% if r.motivo %} · {{ r.motivo }}{% endif %}{% if r.origen == 'appsheet' %} · AppSheet{% endif %}
+      </small>
+      {% if fotos.get(r.id) %}<div class="l-fotos-mini">{% for f in fotos[r.id] %}<a href="{{ url_for('locales.ver_foto', foto_id=f.id) }}" target="_blank"><img src="{{ url_for('locales.ver_foto', foto_id=f.id) }}" alt="Foto" loading="lazy"></a>{% endfor %}</div>{% endif %}
+      {{ c.excluir('recepcion', r) }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+<footer class="e-foot">
+  <button type="submit" form="form-mod" class="e-btn ok big" data-guardar>Guardar recepción</button>
+</footer>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=3"></script>
+{% endblock %}

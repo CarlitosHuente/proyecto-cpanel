@@ -1,18 +1,22 @@
 """
 Huente Locales (/locales) — app de los locales en la web: menú de módulos + registro de temperaturas.
 
-Permisos: `locales` (todo), `locales.temperatura` (registrar), `locales.config` (equipos, rangos,
-responsables y sincronización con AppSheet). Ver diccionario § Huente Locales.
+Permisos: `locales` (todo), `locales.temperatura` (registrar), `locales.cocina` (cambio de aceite,
+recepción de mercadería y cambio de turno), `locales.config` (equipos, rangos, responsables,
+corrección de registros y sincronización con AppSheet). Ver diccionario § Huente Locales.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, Response, current_app, flash, redirect, render_template, request, session, url_for
+from flask import (Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request,
+                   send_file, session, url_for)
 
 from utils import locales_db as L
 from utils import locales_faltantes as F
+from utils import locales_fotos as FOTOS
+from utils import locales_modulos as M
 from utils import locales_sync
 from utils.auth import login_requerido, permiso_alguno, permiso_modulo, tiene_permiso
 from utils.db import get_db_connection
@@ -21,6 +25,7 @@ locales_bp = Blueprint("locales", __name__, url_prefix="/locales")
 
 P_TEMP = "locales.temperatura"
 P_CONFIG = "locales.config"
+P_COCINA = "locales.cocina"
 
 # Módulos del menú (mismo orden que la hoja Menu de AppSheet). endpoint=None: aún en AppSheet.
 MODULOS = (
@@ -31,11 +36,11 @@ MODULOS = (
         ("sanitizacion", "Sanitización diaria", "azul", "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6", None, None),
     )),
     ("Cocina y local", (
-        ("cambio_aceite", "Cambio aceite", "ambar", "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z", None, None),
+        ("cambio_aceite", "Cambio aceite", "ambar", "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z", "locales.aceite", None),
         ("calidad_aceite", "Calidad aceite", "ambar", "M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7.5 14h9", None, None),
         ("mantenciones", "Mantenciones", "ambar", "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z", None, None),
-        ("recepcion", "Recepción mercadería", "ambar", "M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5L12 12l8.5-4.5M12 12v9", None, None),
-        ("cambio_turno", "Cambio de turno", "ambar", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2", None, None),
+        ("recepcion", "Recepción mercadería", "ambar", "M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5L12 12l8.5-4.5M12 12v9", "locales.recepcion", None),
+        ("cambio_turno", "Cambio de turno", "ambar", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2", "locales.turno", None),
     )),
 )
 
@@ -78,7 +83,7 @@ def _conn():
 
 @locales_bp.route("/")
 @login_requerido
-@permiso_alguno("locales", P_TEMP, P_CONFIG)
+@permiso_alguno("locales", P_TEMP, P_COCINA, P_CONFIG)
 def menu():
     hoy = date.today()
     conn = _conn()
@@ -96,7 +101,8 @@ def menu():
     for titulo, items in MODULOS:
         mods = []
         for mid, label, tono, d, endpoint, ancla in items:
-            habilitado = bool(endpoint) and tiene_permiso(rol, P_TEMP)
+            permiso = P_TEMP if endpoint == "locales.temperatura" else P_COCINA
+            habilitado = bool(endpoint) and tiene_permiso(rol, permiso)
             href = url_for(endpoint) + (f"#{ancla}" if ancla else "") if habilitado else None
             mods.append({"id": mid, "label": label, "tono": tono, "d": d, "href": href,
                          "pendiente": habilitado and mid in ("temperatura", "productos") and pendiente_temp})
@@ -373,9 +379,206 @@ def faltantes_excel():
 @permiso_modulo(P_CONFIG)
 def sincronizar():
     res = locales_sync.sincronizar(forzar=True)
+    mod = locales_sync.sincronizar_modulos(forzar=True) or {}
     if res and "error" not in res:
-        flash(f"AppSheet: {res['equipos_nuevas']} lecturas de equipos y {res['productos_nuevas']} de productos nuevas.", "success")
+        extra = "" if "error" in mod else (f", {mod.get('aceite_nuevas', 0)} de aceite, {mod.get('recepcion_nuevas', 0)} recepciones"
+                                           f" y {mod.get('turno_nuevas', 0)} cambios de turno")
+        flash(f"AppSheet: {res['equipos_nuevas']} lecturas de equipos y {res['productos_nuevas']} de productos nuevas{extra}.", "success")
     else:
         flash("No se pudo leer la planilla de AppSheet: " + ((res or {}).get("error") or "ocupado, intenta en un minuto"), "danger")
-    current_app.logger.info("Locales: sincronización manual %s", res)
+    current_app.logger.info("Locales: sincronización manual %s %s", res, mod)
     return redirect(url_for("locales.configuracion"))
+
+
+# =========================================================================== Cocina y local
+
+
+def _conn_mod():
+    conn = get_db_connection()
+    try:
+        M.asegurar_tablas(conn)
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+def _usuario() -> str:
+    return session.get("usuario", "")
+
+
+def _cuando():
+    """Jefatura puede registrar algo que se hizo antes (fecha y hora); el local, siempre 'ahora'."""
+    return M.fecha_hora_registro(request.form.get("cuando")) if _puede_config() else None
+
+
+def _sin_sucursal():
+    flash("Tu usuario no tiene sucursal asignada.", "warning")
+    return redirect(url_for("locales.menu"))
+
+
+def _ctx_comun(cur, sid):
+    return {"responsables": L.responsables(cur, sid), "sucursal": L.nombre_sucursal(cur, sid),
+            "puede_config": _puede_config(), "ahora": datetime.now(), "sync_drive": True,
+            "sync_drive_url": url_for("locales.sincronizar_fotos")}
+
+
+def _guardar_fotos(conn, modulo, registro_id, archivos):
+    """archivos: [(item, FileStorage)]. Devuelve cuántas se guardaron; los errores no anulan el registro."""
+    n = 0
+    for item, f in archivos:
+        try:
+            if FOTOS.guardar(conn, modulo, registro_id, f, _usuario(), item=item):
+                n += 1
+        except Exception as exc:  # noqa: BLE001
+            current_app.logger.warning("Locales: foto %s/%s no guardada: %s", modulo, registro_id, exc)
+    return n
+
+
+@locales_bp.route("/aceite", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_COCINA)
+def aceite():
+    conn = _conn_mod()
+    try:
+        with conn.cursor() as cur:
+            sid, opciones = _sucursal_activa(cur)
+            if not sid:
+                return _sin_sucursal()
+            if request.method == "POST":
+                tipo = request.form.get("tipo", "")
+                nuevo, errores = M.guardar_aceite(conn, sid, tipo, request.form.get("litros", ""),
+                                                  request.form.get("responsable", ""), request.form.get("obs", ""),
+                                                  _usuario(), _cuando())
+                if errores:
+                    flash(" ".join(errores), "danger")
+                    session["loc_borrador_mod"] = {"mod": "aceite", "form": request.form.to_dict()}
+                    return redirect(url_for("locales.aceite"))
+                litros = M.parse_num(request.form.get("litros"))
+                flash(f"{tipo} de aceite registrado" + (f" ({litros:g} L)." if litros else "."), "success")
+                return redirect(url_for("locales.menu"))
+            ctx = _ctx_comun(cur, sid)
+            estado = M.estado_aceite(cur, sid)
+            historial = M.ultimos(cur, "loc_aceite", sid, 12)
+    finally:
+        conn.close()
+    previo = session.pop("loc_borrador_mod", None)
+    form = previo["form"] if previo and previo.get("mod") == "aceite" else {}
+    return render_template("locales/aceite.html", opciones=opciones, estado=estado, historial=historial,
+                           tipos=M.TIPOS_ACEITE, equipo=M.EQUIPO_ACEITE, form=form, **ctx)
+
+
+@locales_bp.route("/recepcion", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_COCINA)
+def recepcion():
+    conn = _conn_mod()
+    try:
+        with conn.cursor() as cur:
+            sid, opciones = _sucursal_activa(cur)
+            if not sid:
+                return _sin_sucursal()
+            if request.method == "POST":
+                nuevo, errores, avisos = M.guardar_recepcion(conn, sid, request.form, _usuario(), _cuando())
+                if errores:
+                    flash(" ".join(errores), "danger")
+                    session["loc_borrador_mod"] = {"mod": "recepcion", "form": request.form.to_dict()}
+                    return redirect(url_for("locales.recepcion"))
+                n = _guardar_fotos(conn, "recepcion", nuevo, [("guia", f) for f in request.files.getlist("foto")][:4])
+                msg = f"Recepción de {request.form.get('producto_otro') or request.form.get('producto')} " \
+                      f"({request.form.get('resultado', '').lower()}) registrada" + (f" con {n} foto{'s' if n != 1 else ''}." if n else ".")
+                flash(msg + (" Ojo: " + " ".join(avisos) if avisos else ""), "warning" if avisos else "success")
+                return redirect(url_for("locales.menu"))
+            ctx = _ctx_comun(cur, sid)
+            historial = M.ultimos(cur, "loc_recepcion", sid, 12)
+            fotos = FOTOS.fotos_de(cur, "recepcion", [h["id"] for h in historial])
+    finally:
+        conn.close()
+    previo = session.pop("loc_borrador_mod", None)
+    form = previo["form"] if previo and previo.get("mod") == "recepcion" else {}
+    return render_template("locales/recepcion.html", opciones=opciones, historial=historial, fotos=fotos,
+                           productos=M.PRODUCTOS_RECEPCION, temp_max=M.TEMP_RECEPCION_MAX, form=form,
+                           hoy=date.today(), **ctx)
+
+
+@locales_bp.route("/turno", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_COCINA)
+def turno():
+    conn = _conn_mod()
+    try:
+        with conn.cursor() as cur:
+            sid, opciones = _sucursal_activa(cur)
+            if not sid:
+                return _sin_sucursal()
+            if request.method == "POST":
+                archivos = [(cod, request.files.get(f"foto_{cod}")) for cod, _ in M.ITEMS_TURNO]
+                archivos = [(c, f) for c, f in archivos if f and f.filename]
+                nuevo, errores = M.guardar_turno(conn, sid, request.form, {c for c, _ in archivos}, _usuario(), _cuando())
+                if errores:
+                    flash(" ".join(errores[:4]) + (" …" if len(errores) > 4 else ""), "danger")
+                    session["loc_borrador_mod"] = {"mod": "turno", "form": request.form.to_dict()}
+                    return redirect(url_for("locales.turno"))
+                n = _guardar_fotos(conn, "turno", nuevo, archivos)
+                obs = sum(1 for cod, _ in M.ITEMS_TURNO if request.form.get(f"estado_{cod}") == "obs")
+                flash("Cambio de turno registrado" + (f": {obs} con observación y {n} foto{'s' if n != 1 else ''}." if obs else ": todo bien."),
+                      "warning" if obs else "success")
+                return redirect(url_for("locales.menu"))
+            ctx = _ctx_comun(cur, sid)
+            historial = M.ultimos(cur, "loc_turno", sid, 8)
+            items = M.items_de_turnos(cur, [h["id"] for h in historial])
+            fotos = FOTOS.fotos_de(cur, "turno", [h["id"] for h in historial])
+    finally:
+        conn.close()
+    previo = session.pop("loc_borrador_mod", None)
+    form = previo["form"] if previo and previo.get("mod") == "turno" else {}
+    for h in historial:
+        h["items"] = items.get(h["id"], [])
+        h["n_obs"] = sum(1 for i in h["items"] if i["estado"] == "obs")
+        h["fotos"] = {f["item"]: f for f in fotos.get(h["id"], [])}
+    return render_template("locales/turno.html", opciones=opciones, historial=historial, items=M.ITEMS_TURNO,
+                           form=form, **ctx)
+
+
+@locales_bp.route("/registro/<modulo>/<int:registro_id>/excluir", methods=["POST"])
+@login_requerido
+@permiso_modulo(P_CONFIG)
+def excluir_registro(modulo, registro_id):
+    tablas = {"aceite": "loc_aceite", "recepcion": "loc_recepcion", "turno": "loc_turno"}
+    if modulo not in tablas:
+        abort(404)
+    excluir_ = request.form.get("accion") != "restaurar"
+    conn = _conn_mod()
+    try:
+        M.excluir(conn, tablas[modulo], registro_id, excluir_, _usuario())
+    finally:
+        conn.close()
+    flash("Registro excluido de los informes." if excluir_ else "Registro restaurado.", "success")
+    return redirect(url_for(f"locales.{modulo}") + f"#r{registro_id}")
+
+
+@locales_bp.route("/foto/<int:foto_id>")
+@login_requerido
+@permiso_alguno(P_COCINA, P_CONFIG)
+def ver_foto(foto_id):
+    conn = _conn_mod()
+    try:
+        with conn.cursor() as cur:
+            f = FOTOS.foto(cur, foto_id)
+    finally:
+        conn.close()
+    if not f or (_sucursal_fija() and int(_sucursal_fija()) != f["sucursal_id"]) or (not _sucursal_fija() and not _puede_config()):
+        abort(404)
+    if f["archivo"]:
+        return send_file(f["archivo"], max_age=86400)
+    if f.get("drive_url"):
+        return redirect(f["drive_url"])
+    abort(404)
+
+
+@locales_bp.route("/fotos/sincronizar", methods=["POST"])
+@login_requerido
+@permiso_alguno(P_COCINA, P_CONFIG)
+def sincronizar_fotos():
+    """Copia a Drive las fotos pendientes (lo llama el navegador al abrir una pantalla)."""
+    return jsonify({"ok": True, **FOTOS.procesar_pendientes(limite=4)})

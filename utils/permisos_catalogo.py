@@ -78,6 +78,7 @@ CATALOGO: List[dict] = [
         "desc": "App de los locales (reemplaza AppSheet Huentelauquen_Locales): temperaturas y controles.",
         "hijos": [
             {"id": "locales.temperatura", "label": "Temperaturas", "desc": "Registrar temperaturas de equipos y productos por turno."},
+            {"id": "locales.cocina", "label": "Cocina y local", "desc": "Cambio de aceite, recepción de mercadería y cambio de turno."},
             {"id": "locales.config", "label": "Configuración", "desc": "Equipos, rangos, responsables y traer registros de AppSheet."},
         ],
     },

@@ -1,0 +1,47 @@
+{# Campos comunes de los módulos Cocina y local #}
+{% macro cabecera(titulo, sucursal) -%}
+<header class="e-bar">
+  <a class="e-back" href="{{ url_for('locales.menu') }}" aria-label="Volver al menú">{{ ico('back', 24) }}</a>
+  <div class="e-bar-txt"><small>{{ sucursal }}</small><strong>{{ titulo }}</strong></div>
+</header>
+{%- endmacro %}
+
+{% macro responsable(responsables, sel) -%}
+<label class="l-campo">Responsable
+  {% if responsables %}
+  <select name="responsable" class="l-in" required>
+    <option value="">Elegir…</option>
+    {% for r in responsables %}<option {% if r.nombre == sel %}selected{% endif %}>{{ r.nombre }}</option>{% endfor %}
+  </select>
+  {% else %}
+  <input type="text" name="responsable" value="{{ sel or '' }}" class="l-in" placeholder="Nombre" maxlength="120" required>
+  {% endif %}
+</label>
+{%- endmacro %}
+
+{% macro cuando(puede_config, ahora, valor) -%}
+{% if puede_config %}
+<label class="l-campo">Fecha y hora (solo jefatura; vacío = ahora)
+  <input type="datetime-local" name="cuando" class="l-in" value="{{ valor or '' }}" max="{{ ahora.strftime('%Y-%m-%dT%H:%M') }}">
+</label>
+{% endif %}
+{%- endmacro %}
+
+{% macro foto(nombre, texto, obligatoria=false) -%}
+<div class="l-foto" data-foto-caja>
+  <label class="e-btn line">{{ ico('cam', 20) }} <span data-foto-txt>{{ texto }}</span>
+    <input type="file" name="{{ nombre }}" accept="image/*" capture="environment" data-foto {% if obligatoria %}data-obligatoria{% endif %}>
+  </label>
+  <img alt="" hidden data-foto-prev>
+  <button type="button" class="l-quitar" hidden data-foto-quitar aria-label="Quitar foto">×</button>
+</div>
+{%- endmacro %}
+
+{% macro excluir(modulo, r) -%}
+{% if puede_config %}
+<form method="post" action="{{ url_for('locales.excluir_registro', modulo=modulo, registro_id=r.id) }}" {% if not r.dudoso %}data-confirm="¿Excluir este registro de los informes?"{% endif %}>
+  <input type="hidden" name="accion" value="{{ 'restaurar' if r.dudoso else 'excluir' }}">
+  <button class="l-mini">{{ 'Restaurar' if r.dudoso else 'Excluir' }}</button>
+</form>
+{% endif %}
+{%- endmacro %}

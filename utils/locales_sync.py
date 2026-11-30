@@ -129,6 +129,171 @@ def importar(conn, df_equipos: Optional[pd.DataFrame], df_productos: Optional[pd
     return res
 
 
+# --------------------------------------------------------------------------- aceite, recepción, turno
+
+# En AppSheet cada ítem era foto + texto libre (sin "bien/mal"): se marca con observación solo si el
+# texto describe un problema; "Sin novedad", "Limpio y ordenado", "Ok"… quedan como bien.
+_PROBLEMA = ("suci", "falt", "desorden", "mejor", "polvo", "roto", "rota", " malo", " mala", " mal ", " no ", "sin limpiar",
+             "abiert", "mojad", "problem", "pendient", "apagad", "vaci", "derram", "quebr", "dañ", "cochin", "grasa",
+             "basura", "podria", "podría", "regular", "descuadr", "no coincide", "hongo", "olor", "atascad", "tapad")
+
+_COLS_TURNO = (  # (ítem, columna foto, columna observación) en la hoja Cambio_Turno
+    ("freidora", "FREIDORA/PAILA 1", "RESUMEN PAILA"),
+    ("piso", "RESPALDO PISO", "OBS PISO"),
+    ("pc", "ESTADO PC", "OBS PC"),
+    ("cocina", "RESPALDO COCINA", "OBS COCINA"),
+    ("cajas", "RESPALDO CAJAS", "OBS CAJA"),
+    ("mercaderia", "REPOSICION MERCADERIA", "OBS MERCADERIA"),
+    ("cooler", "RELLENAR COOLER", "OBS COOLER"),
+    ("vitrina", "LIMPIEZA VITRINA", "OBS VITRINA"),
+    ("lavaplatos", "ESTADO LAVAPLATO", "OBS LAVAPLATO"),
+)
+
+
+def _si(v) -> bool:
+    return str(v or "").strip().lower() in ("si", "sí", "s", "true", "1", "yes", "y")
+
+
+def _estado_turno(obs: Optional[str]) -> str:
+    t = " " + " ".join((obs or "").lower().split()) + " "
+    return "obs" if any(p in t for p in _PROBLEMA) else "bien"
+
+
+def importar_modulos(conn, df_aceite: Optional[pd.DataFrame] = None, df_recepcion: Optional[pd.DataFrame] = None,
+                     df_turno: Optional[pd.DataFrame] = None) -> dict:
+    """Cambio de aceite, recepción y cambio de turno de AppSheet → base (idempotente por clave)."""
+    from utils import locales_modulos as M
+
+    M.asegurar_tablas(conn)
+    res = {"aceite_nuevas": 0, "recepcion_nuevas": 0, "turno_nuevas": 0, "omitidas": 0}
+    with conn.cursor() as cur:
+        mapa_suc = L.mapa_sucursales(cur)
+
+    def suc(v):
+        return L.id_sucursal(mapa_suc, v)
+
+    if df_aceite is not None and not df_aceite.empty:
+        filas = []
+        for r in _norm_cols(df_aceite).to_dict("records"):
+            sid, f = suc(r.get("SUCURSAL")), _fecha(r.get("FECHA"))
+            tipo = _txt(r.get("TIPO_MANTENIMIENTO"), 12)
+            tipo = next((t for t in M.TIPOS_ACEITE if tipo and t.lower() == tipo.lower()), None)
+            if not sid or not f or f < FECHA_MINIMA or not tipo:
+                res["omitidas"] += 1
+                continue
+            litros = L.parse_temp(r.get("CANTIDAD (LTS)"))
+            if litros is not None and not (0 < litros <= 200):
+                litros = None
+            filas.append((sid, f.date(), f, M.EQUIPO_ACEITE, tipo, litros, _txt(r.get("OBSERVACIONES")),
+                          _txt(r.get("RESPONSABLE"), 120), _txt(r.get("USUARIO"), 190),
+                          M.clave("ac", sid, f.isoformat(), tipo, litros)))
+        with conn.cursor() as cur:
+            for i in range(0, len(filas), 1000):
+                cur.executemany(
+                    """INSERT IGNORE INTO loc_aceite (sucursal_id, fecha, registrado_at, equipo, tipo, litros, obs,
+                           responsable, usuario, origen, clave) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'appsheet',%s)""",
+                    filas[i:i + 1000])
+                res["aceite_nuevas"] += cur.rowcount
+        conn.commit()
+
+    if df_recepcion is not None and not df_recepcion.empty:
+        filas = []
+        for r in _norm_cols(df_recepcion).to_dict("records"):
+            sid, f = suc(r.get("SUCURSAL")), _fecha(r.get("FECHA"))
+            producto = _txt(r.get("PRODUCTO"), 60)
+            if not sid or not f or f < FECHA_MINIMA or not producto:
+                res["omitidas"] += 1
+                continue
+            temp = L.parse_temp(r.get("TEMPERATURA"))
+            if temp is not None and L.es_dudosa(temp):
+                temp = None
+            elab, venc = _fecha(r.get("ELABORACION")), _fecha(r.get("VENCIMIENTO"))
+            resultado = "Rechazado" if str(r.get("RECEPCION") or "").strip().lower().startswith("rech") else "Aceptado"
+            filas.append((sid, f.date(), f, producto, L.parse_temp(r.get("CANTIDAD")), _txt(r.get("LOTE"), 40),
+                          elab.date() if elab else None, venc.date() if venc else None, temp,
+                          1 if _si(r.get("DAÑO ENVASE")) else 0, 0 if str(r.get("LIMPIO") or "").strip().lower() == "no" else 1,
+                          resultado, _txt(r.get("RESPALDO")), _txt(r.get("RESPONSABLE"), 120), _txt(r.get("EMAIL"), 190),
+                          M.clave("rc", sid, f.isoformat(), producto, r.get("LOTE"), r.get("CANTIDAD"))))
+        with conn.cursor() as cur:
+            for i in range(0, len(filas), 1000):
+                cur.executemany(
+                    """INSERT IGNORE INTO loc_recepcion (sucursal_id, fecha, registrado_at, producto, cantidad, lote,
+                           elaboracion, vencimiento, temperatura, envase_danado, limpio, resultado, foto_appsheet,
+                           responsable, usuario, origen, clave)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'appsheet',%s)""",
+                    filas[i:i + 1000])
+                res["recepcion_nuevas"] += cur.rowcount
+        conn.commit()
+
+    if df_turno is not None and not df_turno.empty:
+        registros = _norm_cols(df_turno).to_dict("records")
+        # Varias filas antiguas no traen sucursal: se deduce del correo del local.
+        por_correo: dict = {}
+        for r in registros:
+            sid, u = suc(r.get("SUCURSAL")), (_txt(r.get("USUARIO"), 190) or "").lower()
+            if sid and u:
+                por_correo.setdefault(u, {}).setdefault(sid, 0)
+                por_correo[u][sid] += 1
+        with conn.cursor() as cur:
+            for r in registros:
+                u = (_txt(r.get("USUARIO"), 190) or "").lower()
+                sid = suc(r.get("SUCURSAL")) or (max(por_correo[u], key=por_correo[u].get) if u in por_correo else None)
+                f = _fecha(r.get("FECHA"))
+                if not sid or not f or f < FECHA_MINIMA:
+                    res["omitidas"] += 1
+                    continue
+                cl = M.clave("tu", sid, f.isoformat(), r.get("RESPONSABLE"))
+                cur.execute(
+                    """INSERT IGNORE INTO loc_turno (sucursal_id, fecha, registrado_at, obs_general, responsable,
+                           usuario, origen, clave) VALUES (%s,%s,%s,%s,%s,%s,'appsheet',%s)""",
+                    (sid, f.date(), f, _txt(r.get("OBS GENERAL"), 500), _txt(r.get("RESPONSABLE"), 120), u or None, cl))
+                if cur.rowcount != 1:
+                    continue
+                tid = cur.lastrowid
+                items = []
+                for cod, col_foto, col_obs in _COLS_TURNO:
+                    obs = _txt(r.get(col_obs))
+                    if cod == "freidora" and not obs and not _txt(r.get(col_foto)):
+                        continue
+                    items.append((tid, cod, _estado_turno(obs), obs, _txt(r.get(col_foto))))
+                cur.executemany(
+                    "INSERT IGNORE INTO loc_turno_item (turno_id, item, estado, obs, foto_appsheet) VALUES (%s,%s,%s,%s,%s)",
+                    items)
+                res["turno_nuevas"] += 1
+        conn.commit()
+    return res
+
+
+def sincronizar_modulos(forzar: bool = False, descargar: Callable[[str], pd.DataFrame] = _descargar) -> Optional[dict]:
+    """Igual que sincronizar() pero para aceite, recepción y (si tiene URL publicada) cambio de turno."""
+    global _ultima_mod
+    if not forzar and time.time() - _ultima_mod < CADA_SEG:
+        return None
+    if not _lock_mod.acquire(blocking=False):
+        return None
+    try:
+        _ultima_mod = time.time()
+        from utils.sheet_cache import URLS
+
+        dfs = {k: (descargar(k) if k in URLS else None) for k in ("cambio_aceite", "recepcion_mercaderia", "cambio_turno")}
+        conn = get_db_connection()
+        try:
+            res = importar_modulos(conn, dfs["cambio_aceite"], dfs["recepcion_mercaderia"], dfs["cambio_turno"])
+        finally:
+            conn.close()
+        log.info("Locales: sincronización AppSheet (módulos) %s", res)
+        return res
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Locales: no se pudo sincronizar módulos con AppSheet: %s", exc)
+        return {"error": str(exc)[:200]}
+    finally:
+        _lock_mod.release()
+
+
+_ultima_mod = 0.0
+_lock_mod = threading.Lock()
+
+
 def sincronizar(forzar: bool = False, descargar: Callable[[str], pd.DataFrame] = _descargar) -> Optional[dict]:
     """Trae lo nuevo de AppSheet. Máximo una vez cada 20 min por proceso (salvo forzar)."""
     global _ultima

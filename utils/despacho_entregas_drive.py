@@ -63,11 +63,11 @@ def dias_servidor() -> int:
         return 60
 
 
-def subir_archivo(ruta: str, nombre: str, mime: str = "image/jpeg") -> Tuple[bool, str]:
-    """Sube un archivo a contabilidad/despachos. Devuelve (ok, url_o_error)."""
+def subir_archivo(ruta: str, nombre: str, mime: str = "image/jpeg", carpeta: str = CARPETA_DRIVE) -> Tuple[bool, str]:
+    """Sube un archivo a contabilidad/<carpeta>. Devuelve (ok, url_o_error)."""
     with open(ruta, "rb") as f:
         b64 = base64.b64encode(f.read()).decode("ascii")
-    payload = {"accion": "imagen", "carpeta": CARPETA_DRIVE, "nombre": nombre, "mime": mime, "base64": b64}
+    payload = {"accion": "imagen", "carpeta": carpeta, "nombre": nombre, "mime": mime, "base64": b64}
     try:
         resp = requests.post(
             _webhook(),
@@ -88,6 +88,17 @@ def subir_archivo(ruta: str, nombre: str, mime: str = "image/jpeg") -> Tuple[boo
 
 _script_ok_hasta = 0.0
 _script_no_hasta = 0.0
+
+
+def script_acepta(carpeta: str) -> bool:
+    """True si el Apps Script publicado lista esa carpeta en su respuesta al ping (sin caché)."""
+    try:
+        resp = requests.post(_webhook(), data=b'{"accion":"ping"}',
+                             headers={"Content-Type": "text/plain; charset=utf-8"}, timeout=30)
+        texto = (resp.text or "").strip()
+        return texto.upper().startswith("OK") and carpeta in texto.split(":", 1)[-1].split(",")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def script_listo() -> bool:

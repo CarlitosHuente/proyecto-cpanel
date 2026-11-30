@@ -17,13 +17,60 @@ from utils import locales_sync
 from utils.db import get_db_connection
 
 HOJAS = ("temperatura_equipos", "temperatura_productos", "equipos_info")
+HOJAS_MODULOS = ("cambio_aceite", "recepcion_mercaderia")
 
 
 def desde_db(hoja: str) -> bool:
+    if hoja in HOJAS_MODULOS:
+        return (os.environ.get("SEREMI_MODULOS") or "db").strip().lower() != "sheet"
     return hoja in HOJAS and (os.environ.get("SEREMI_TEMPERATURAS") or "db").strip().lower() != "sheet"
 
 
+def _num(v):
+    return "" if v is None else f"{float(v):g}"
+
+
+def _modulos(hoja: str) -> pd.DataFrame:
+    """Cambio de aceite / recepción con las columnas del CSV de AppSheet (en mayúsculas)."""
+    from utils import locales_modulos as M
+
+    locales_sync.sincronizar_modulos()
+    conn = get_db_connection()
+    try:
+        M.asegurar_tablas(conn)
+        with conn.cursor() as cur:
+            if hoja == "cambio_aceite":
+                cur.execute("""SELECT s.nombre_sucursal, a.registrado_at, a.equipo, a.tipo, a.litros, a.responsable, a.obs
+                               FROM loc_aceite a JOIN Sucursales s ON s.sucursal_id = a.sucursal_id WHERE a.dudoso = 0""")
+                filas = [{"SUCURSAL": r["nombre_sucursal"], "FECHA": r["registrado_at"], "EQUIPO": r["equipo"],
+                          "TIPO_MANTENIMIENTO": r["tipo"], "CANTIDAD (LTS)": _num(r["litros"]),
+                          "RESPONSABLE": r["responsable"] or "", "OBSERVACIONES": r["obs"] or ""}
+                         for r in cur.fetchall() or []]
+                cols = ["SUCURSAL", "FECHA", "EQUIPO", "TIPO_MANTENIMIENTO", "CANTIDAD (LTS)", "RESPONSABLE", "OBSERVACIONES"]
+            else:
+                cur.execute("""SELECT s.nombre_sucursal, r.* FROM loc_recepcion r
+                               JOIN Sucursales s ON s.sucursal_id = r.sucursal_id WHERE r.dudoso = 0""")
+                filas = [{"SUCURSAL": r["nombre_sucursal"], "FECHA": r["registrado_at"], "PRODUCTO": r["producto"],
+                          "CANTIDAD": _num(r["cantidad"]), "LOTE": r["lote"] or "",
+                          "ELABORACION": r["elaboracion"].strftime("%d/%m/%Y") if r["elaboracion"] else "",
+                          "VENCIMIENTO": r["vencimiento"].strftime("%d/%m/%Y") if r["vencimiento"] else "",
+                          "TEMPERATURA": _num(r["temperatura"]),
+                          "DAÑO ENVASE": "Si" if r["envase_danado"] else "No", "LIMPIO": "Si" if r["limpio"] else "No",
+                          "RECEPCION": r["resultado"] + (f" ({r['motivo']})" if r.get("motivo") else ""),
+                          "RESPONSABLE": r["responsable"] or ""}
+                         for r in cur.fetchall() or []]
+                cols = ["SUCURSAL", "FECHA", "PRODUCTO", "CANTIDAD", "LOTE", "ELABORACION", "VENCIMIENTO",
+                        "TEMPERATURA", "DAÑO ENVASE", "LIMPIO", "RECEPCION", "RESPONSABLE"]
+    finally:
+        conn.close()
+    df = pd.DataFrame(filas, columns=cols)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    return df
+
+
 def dataframe(hoja: str) -> pd.DataFrame:
+    if hoja in HOJAS_MODULOS:
+        return _modulos(hoja)
     if hoja != "equipos_info":
         locales_sync.sincronizar()
     conn = get_db_connection()

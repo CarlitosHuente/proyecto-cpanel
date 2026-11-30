@@ -23,7 +23,7 @@
 {% endwith %}
 {% block body %}{% endblock %}
 </div>
-{% if sync_drive %}<div hidden data-sync-drive="{{ url_for('entregas.sincronizar_drive') }}"></div>{% endif %}
+{% if sync_drive %}<div hidden data-sync-drive="{{ sync_drive_url or url_for('entregas.sincronizar_drive') }}"></div>{% endif %}
 <script src="{{ url_for('static', filename='js/entregas.js') }}?v=2"></script>
 </body>
 </html>
