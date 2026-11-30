@@ -72,8 +72,7 @@ def lista():
             pendientes_drive = drive.hay_trabajo(cur)
     finally:
         conn.close()
-    if pendientes_drive or drive.toca_limpieza():
-        drive.lanzar_en_segundo_plano()
+
     return render_template(
         "entregas/lista.html",
         ordenes=ordenes,
@@ -82,6 +81,7 @@ def lista():
         buscar=buscar,
         usuario_corto=svc.nombre_corto(_usuario()),
         hoy_txt=svc.fecha_larga(),
+        sync_drive=pendientes_drive or drive.toca_limpieza(),
     )
 
 
@@ -129,6 +129,7 @@ def orden(n_orden):
         url_tel=svc.url_tel(o),
         url_wa=svc.url_whatsapp(o),
         abrir=request.args.get("abrir", ""),
+        sync_drive=any(f.get("drive_estado") != "ok" and not f.get("local_borrado") for f in fotos),
     )
 
 
@@ -154,8 +155,6 @@ def cambiar_estado(n_orden):
     finally:
         conn.close()
 
-    if n_fotos:
-        drive.lanzar_en_segundo_plano()
     if nuevo == "Entregada":
         destino = url_for("entregas.listo", n_orden=n_orden)
     elif volver == "lista":
@@ -191,7 +190,6 @@ def subir_fotos(n_orden):
         conn.close()
     if not n:
         return _responder_error("Elige al menos una foto.", detalle_url)
-    drive.lanzar_en_segundo_plano()
     flash("1 foto guardada." if n == 1 else f"{n} fotos guardadas.", "success")
     destino = url_for("entregas.listo", n_orden=n_orden) if volver == "listo" else detalle_url
     if _quiere_json():
@@ -232,13 +230,25 @@ def listo(n_orden):
     entrega = next((h for h in historial if h["accion"] == "estado" and h["estado_nuevo"] == "Entregada"), None)
     n_fotos = sum(1 for h in historial if h["accion"] == "foto")
     texto_wa = svc.mensaje_whatsapp(o, detalle)
+    sync_drive = any(h["accion"] == "foto" and h.get("drive_estado") != "ok" for h in historial)
     return render_template(
         "entregas/listo.html",
+        sync_drive=sync_drive,
         o=o,
         entrega=entrega,
         n_fotos=n_fotos,
         url_wa=svc.url_whatsapp(o, texto_wa),
     )
+
+
+@entregas_bp.route("/sincronizar-drive", methods=["POST"])
+@login_requerido
+@permiso_modulo(PERMISO)
+def sincronizar_drive():
+    """Sube a Drive las fotos pendientes. Lo llama el navegador después de mostrar la página
+    (así el repartidor no espera y la subida corre dentro de una petición normal)."""
+    res = drive.procesar_pendientes(limite=5)
+    return jsonify({"ok": True, **res})
 
 
 @entregas_bp.route("/<n_orden>/foto/<int:foto_id>")

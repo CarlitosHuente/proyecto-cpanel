@@ -296,7 +296,7 @@ Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).
 
 **Fotos — servidor + Drive (`utils/despacho_entregas_drive.py`):**
 - Se guardan primero en `uploads/despacho_web/entregas/<n_orden>/` (el repartidor no espera a Drive).
-- Un hilo en segundo plano las sube a **Drive `contabilidad/despachos/`** vía Apps Script (§ 19, `accion: imagen`, `carpeta: despachos`; nombre `<n_orden>_<fecha-hora>-<id>.jpg`; **sin enlace público**).
+- Las sube a **Drive `contabilidad/despachos/`** una petición aparte que el navegador lanza al mostrar la página (`POST /entregas/sincronizar-drive`, hasta 5 por vez; también al abrir la lista o una orden con fotos pendientes). No se usan hilos: en Passenger la conexión saliente desde un hilo tras la respuesta se cortaba (`RemoteDisconnected`). Sube vía Apps Script (§ 19, `accion: imagen`, `carpeta: despachos`; nombre `<n_orden>_<fecha-hora>-<id>.jpg`; **sin enlace público**).
 - Antes de subir hace `accion: ping`: si el script publicado no responde `OK:despachos` (versión anterior), no sube nada y las fotos quedan pendientes.
 - Si falla, reintenta al abrir Entregas con espera creciente (2, 4, 8… min, máx. 6 h; hasta 15 intentos).
 - **Limpieza:** una vez por hora, borra del servidor las fotos con más de 60 días **ya confirmadas en Drive** (`local_borrado = 1`); se abren con el enlace de Drive. Nunca borra una foto que no esté en Drive.

@@ -6,6 +6,13 @@
   var CALIDAD = 0.75;       // JPEG
   var MAX_FOTOS = 6;
 
+  // ---- Fotos pendientes de Drive: se suben en una petición aparte, sin hacer esperar a nadie
+  var sync = document.querySelector("[data-sync-drive]");
+  if (sync && window.fetch) {
+    fetch(sync.getAttribute("data-sync-drive"), { method: "POST", credentials: "same-origin",
+      headers: { "X-Requested-With": "XMLHttpRequest" }, keepalive: true }).catch(function () {});
+  }
+
   // ---- Aviso flotante
   var toast = document.querySelector("[data-toast]");
   if (toast) setTimeout(function () { toast.remove(); }, 3800);

@@ -5,8 +5,9 @@ Camino: Flask → Apps Script `SubirArchivosRender` (accion "imagen", carpeta "d
 DriveApp con la cuenta dueña del script (diccionario § 19; la service account no tiene cuota).
 
 - Cada foto queda en `despacho_entrega_log` con drive_estado: pendiente → subiendo → ok | error.
-- La subida corre en un hilo aparte después de responder al repartidor (no lo hace esperar).
-  Si falla, se reintenta sola la próxima vez que alguien abre Entregas.
+- La subida la dispara el navegador con POST /entregas/sincronizar-drive después de mostrar la
+  página (el repartidor no espera). Sin hilos: en Passenger la conexión saliente desde un hilo
+  posterior a la respuesta se cortaba. Si falla, se reintenta al volver a abrir Entregas.
 - Fotos con más de FOTOS_DIAS_SERVIDOR días (default 60) y ya confirmadas en Drive se borran del
   servidor (local_borrado = 1); desde la web se abren con el enlace de Drive.
 
