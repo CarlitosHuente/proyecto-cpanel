@@ -8,6 +8,12 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-30 — Entregas: fotos también en Drive (contabilidad/despachos)
+
+- Las fotos de entrega se copian en segundo plano a Drive `contabilidad/despachos/` (privada) vía el Apps Script `SubirArchivosRender`, con reintentos automáticos.
+- Apps Script: nueva opción `carpeta` (solo `despachos`) y `accion: ping`; requiere publicar nueva versión. Mientras no se publique, la web no sube nada (las fotos quedan pendientes).
+- El servidor guarda cada foto 60 días; después la borra solo si ya está confirmada en Drive.
+
 ## 2026-11-30 — Entregas (celular) para el equipo de despacho
 
 - Motivo: el hosting bloqueó el acceso remoto a MySQL y AppSheet quedó sin datos. Los repartidores ahora registran entregas en la web.

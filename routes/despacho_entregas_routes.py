@@ -24,6 +24,7 @@ from flask import (
 from utils.auth import login_requerido, permiso_modulo
 from utils.db import get_db_connection
 from utils import despacho_entregas as svc
+from utils import despacho_entregas_drive as drive
 
 PERMISO = "despacho_web.entregas"
 
@@ -68,8 +69,11 @@ def lista():
         with conn.cursor() as cur:
             cont = svc.contadores(cur)
             ordenes = svc.listar_ordenes(cur, pestana, buscar)
+            pendientes_drive = drive.hay_trabajo(cur)
     finally:
         conn.close()
+    if pendientes_drive or drive.toca_limpieza():
+        drive.lanzar_en_segundo_plano()
     return render_template(
         "entregas/lista.html",
         ordenes=ordenes,
@@ -150,6 +154,8 @@ def cambiar_estado(n_orden):
     finally:
         conn.close()
 
+    if n_fotos:
+        drive.lanzar_en_segundo_plano()
     if nuevo == "Entregada":
         destino = url_for("entregas.listo", n_orden=n_orden)
     elif volver == "lista":
@@ -185,6 +191,7 @@ def subir_fotos(n_orden):
         conn.close()
     if not n:
         return _responder_error("Elige al menos una foto.", detalle_url)
+    drive.lanzar_en_segundo_plano()
     flash("1 foto guardada." if n == 1 else f"{n} fotos guardadas.", "success")
     destino = url_for("entregas.listo", n_orden=n_orden) if volver == "listo" else detalle_url
     if _quiere_json():
@@ -241,10 +248,12 @@ def ver_foto(n_orden, foto_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            ruta = svc.foto_de_orden(cur, n_orden, foto_id)
+            ruta, url_drive = svc.foto_de_orden(cur, n_orden, foto_id)
     finally:
         conn.close()
     if not ruta:
+        if url_drive:
+            return redirect(url_drive)
         abort(404)
     resp = send_file(ruta, max_age=86400)
     resp.headers["Cache-Control"] = "private, max-age=86400"

@@ -940,3 +940,16 @@ DELETE FROM ventas_comercial WHERE carga_id = 366 AND fecha = '2026-05-24';  -- 
 --     KEY idx_del_fecha (creado_at)
 -- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- Rollback: DROP TABLE IF EXISTS despacho_entrega_log;  (las fotos quedan en uploads/despacho_web/entregas/)
+
+
+-- [2026-11-30] [IA] [despacho_entrega_log — copia en Drive]
+-- Motivo: fotos de Entregas a Drive contabilidad/despachos + limpieza del servidor a 60 días.
+-- La app agrega sola las columnas (utils/despacho_entregas.py, asegurar_tabla). Referencia:
+-- ALTER TABLE despacho_entrega_log ADD COLUMN drive_estado VARCHAR(12) NULL;
+-- ALTER TABLE despacho_entrega_log ADD COLUMN drive_url VARCHAR(255) NULL;
+-- ALTER TABLE despacho_entrega_log ADD COLUMN drive_error VARCHAR(255) NULL;
+-- ALTER TABLE despacho_entrega_log ADD COLUMN drive_intentos INT NOT NULL DEFAULT 0;
+-- ALTER TABLE despacho_entrega_log ADD COLUMN drive_intento_at DATETIME NULL;
+-- ALTER TABLE despacho_entrega_log ADD COLUMN local_borrado TINYINT NOT NULL DEFAULT 0;
+-- UPDATE despacho_entrega_log SET drive_estado = 'pendiente' WHERE accion = 'foto' AND drive_estado IS NULL;
+-- Rollback: no hace falta (columnas extra no molestan a la versión anterior).

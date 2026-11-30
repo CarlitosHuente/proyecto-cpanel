@@ -6,6 +6,8 @@
  *
  * IMPORTANTE: solo reemplaza mayor.xlsx si accion === "mayor".
  * accion === "imagen" → crea archivo NUEVO en respaldoimagenes (no borra nada).
+ *   Con carpeta === "despachos" → contabilidad/despachos (se crea sola; fotos de
+ *   Entregas, sin enlace público). Solo se aceptan carpetas de CARPETAS_PERMITIDAS.
  *
  * Contab y Prueba Drive deben enviar JSON (Content-Type: text/plain).
  * Compat: body base64 crudo (sin {) sigue actualizando el mayor.
@@ -25,6 +27,10 @@ function doPost(e) {
     if (data) {
       if (data.accion === "imagen") {
         return guardarEnRespaldoImagenes(data);
+      }
+      if (data.accion === "ping") {
+        // La web lo usa para saber si esta versión ya acepta la carpeta "despachos".
+        return ContentService.createTextOutput("OK:" + Object.keys(CARPETAS_PERMITIDAS).join(","));
       }
       if (data.accion === "mayor") {
         if (!data.base64) {
@@ -81,14 +87,25 @@ function reemplazarMayor(base64str) {
   return ContentService.createTextOutput("OK");
 }
 
+/** Subcarpetas de "contabilidad" a las que la web puede escribir (además de respaldoimagenes). */
+var CARPETAS_PERMITIDAS = { despachos: true };
+
 /** Solo agrega archivos; no borra mayor ni otros respaldos. */
 function guardarEnRespaldoImagenes(data) {
   var parent = DriveApp.getFolderById("1zFjARS82JAuay19WxxgepBl7jYylgPIn");
-  var folders = parent.getFoldersByName("respaldoimagenes");
-  if (!folders.hasNext()) {
+  var carpeta = data.carpeta ? String(data.carpeta) : "";
+  if (carpeta && !CARPETAS_PERMITIDAS[carpeta]) {
+    return ContentService.createTextOutput("ERROR: carpeta no permitida");
+  }
+  var folders = parent.getFoldersByName(carpeta || "respaldoimagenes");
+  var dest;
+  if (folders.hasNext()) {
+    dest = folders.next();
+  } else if (carpeta) {
+    dest = parent.createFolder(carpeta);
+  } else {
     return ContentService.createTextOutput("ERROR: no existe carpeta respaldoimagenes");
   }
-  var dest = folders.next();
   if (!data.base64) {
     return ContentService.createTextOutput("ERROR: falta data.base64");
   }
@@ -100,7 +117,10 @@ function guardarEnRespaldoImagenes(data) {
     nombre
   );
   var file = dest.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (!carpeta) {
+    // respaldoimagenes: enlace público (lo usan FxR / visor contable). despachos: privado.
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  }
   return ContentService.createTextOutput("OK:" + file.getUrl());
 }
 

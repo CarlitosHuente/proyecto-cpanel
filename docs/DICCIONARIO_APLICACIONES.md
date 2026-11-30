@@ -292,9 +292,17 @@ Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).
 | Fotos | `POST /entregas/<n>/fotos`, `GET /entregas/<n>/foto/<id>` | Hasta 6 por envío; el navegador las achica a 1600 px JPEG antes de subir. Se sirven solo con permiso. |
 | Listo | `GET /entregas/<n>/listo` | Confirmación, quién y cuándo, agregar foto, aviso WhatsApp al cliente (mismo texto que la columna «Mensaje Whatsapp» de AppSheet). |
 
-**Datos:** `despacho_entrega_log` (se crea sola): `accion` = estado / foto / nota, estado anterior y nuevo, `foto_ruta`, `obs`, `usuario`, `creado_at`. Fotos en `uploads/despacho_web/entregas/<n_orden>/`. **No** usa `Orden.respaldo` (ahí está el PDF de la factura).
+**Datos:** `despacho_entrega_log` (se crea sola, y agrega sola las columnas nuevas): `accion` = estado / foto / nota, estado anterior y nuevo, `foto_ruta`, `obs`, `usuario`, `creado_at`, y para fotos `drive_estado` (pendiente / subiendo / ok / error), `drive_url`, `drive_error`, `drive_intentos`, `drive_intento_at`, `local_borrado`. **No** usa `Orden.respaldo` (ahí está el PDF de la factura).
 
-**Archivos:** `routes/despacho_entregas_routes.py`, `utils/despacho_entregas.py`, `utils/sesion_roles.py`, `templates/entregas/*`, `static/css/entregas.css`, `static/js/entregas.js`.
+**Fotos — servidor + Drive (`utils/despacho_entregas_drive.py`):**
+- Se guardan primero en `uploads/despacho_web/entregas/<n_orden>/` (el repartidor no espera a Drive).
+- Un hilo en segundo plano las sube a **Drive `contabilidad/despachos/`** vía Apps Script (§ 19, `accion: imagen`, `carpeta: despachos`; nombre `<n_orden>_<fecha-hora>-<id>.jpg`; **sin enlace público**).
+- Antes de subir hace `accion: ping`: si el script publicado no responde `OK:despachos` (versión anterior), no sube nada y las fotos quedan pendientes.
+- Si falla, reintenta al abrir Entregas con espera creciente (2, 4, 8… min, máx. 6 h; hasta 15 intentos).
+- **Limpieza:** una vez por hora, borra del servidor las fotos con más de 60 días **ya confirmadas en Drive** (`local_borrado = 1`); se abren con el enlace de Drive. Nunca borra una foto que no esté en Drive.
+- Variables: `ENTREGAS_DRIVE=0` (desactiva Drive), `ENTREGAS_DRIVE_WEBHOOK`, `FOTOS_DIAS_SERVIDOR` (default 60).
+
+**Archivos:** `routes/despacho_entregas_routes.py`, `utils/despacho_entregas.py`, `utils/despacho_entregas_drive.py`, `utils/sesion_roles.py`, `templates/entregas/*`, `static/css/entregas.css`, `static/js/entregas.js`.
 
 **Alta de un repartidor:** Config → Usuarios: crear usuario con rol `despacho`. Centro de Accesos: rol `despacho` → sección «Entregas (celular)» y página de inicio «Entregas (celular)» (si el rol no aparece en `data/roles_config.json`).
 
@@ -434,6 +442,7 @@ Si “no veo la última carga”: import + invalidación + `/refresh` logueado a
 | Web App URL | `https://script.google.com/macros/s/AKfycbxUK2SQ_fDaX1wEcTDLfnefcZPCZDp3A5rrqd2gZ6KBHV7qbBuysYTXltBBLXraNGj7/exec` |
 | Carpeta padre Drive | `contabilidad` ID `1zFjARS82JAuay19WxxgepBl7jYylgPIn` |
 | Subcarpeta respaldos | `respaldoimagenes` (varios archivos; no borra el mayor) |
+| Subcarpeta entregas | `despachos` (`carpeta: "despachos"`; se crea sola; privada) — fotos de Entregas |
 | Código canónico del script | [`docs/apps_script_SubirArchivosRender.gs`](apps_script_SubirArchivosRender.gs) |
 | Contab (mayor) | [`routes/contab_routes.py`](../routes/contab_routes.py) → `enviar_archivo_a_script` |
 | Prueba UI | `/drive-prueba/` — [`routes/drive_prueba_routes.py`](../routes/drive_prueba_routes.py) |

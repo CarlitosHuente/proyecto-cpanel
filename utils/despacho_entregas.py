@@ -52,10 +52,27 @@ CREATE TABLE IF NOT EXISTS despacho_entrega_log (
     obs VARCHAR(500) NULL,
     usuario VARCHAR(190) NOT NULL,
     creado_at DATETIME NOT NULL,
+    drive_estado VARCHAR(12) NULL,
+    drive_url VARCHAR(255) NULL,
+    drive_error VARCHAR(255) NULL,
+    drive_intentos INT NOT NULL DEFAULT 0,
+    drive_intento_at DATETIME NULL,
+    local_borrado TINYINT NOT NULL DEFAULT 0,
     KEY idx_del_orden (n_orden, creado_at),
-    KEY idx_del_fecha (creado_at)
+    KEY idx_del_fecha (creado_at),
+    KEY idx_del_drive (accion, drive_estado)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
+
+# Columnas agregadas después de la primera versión (copia en Drive). Se agregan solas.
+_COLUMNAS_NUEVAS = (
+    ("drive_estado", "VARCHAR(12) NULL"),
+    ("drive_url", "VARCHAR(255) NULL"),
+    ("drive_error", "VARCHAR(255) NULL"),
+    ("drive_intentos", "INT NOT NULL DEFAULT 0"),
+    ("drive_intento_at", "DATETIME NULL"),
+    ("local_borrado", "TINYINT NOT NULL DEFAULT 0"),
+)
 
 _tabla_ok = False
 
@@ -66,6 +83,16 @@ def asegurar_tabla(conn) -> None:
         return
     with conn.cursor() as cur:
         cur.execute(DDL)
+        cur.execute("SHOW COLUMNS FROM despacho_entrega_log")
+        existentes = {r["Field"] for r in (cur.fetchall() or [])}
+        faltan = [(c, t) for c, t in _COLUMNAS_NUEVAS if c not in existentes]
+        for col, tipo in faltan:
+            cur.execute(f"ALTER TABLE despacho_entrega_log ADD COLUMN {col} {tipo}")
+        if faltan:
+            cur.execute(
+                "UPDATE despacho_entrega_log SET drive_estado = 'pendiente' "
+                "WHERE accion = 'foto' AND drive_estado IS NULL"
+            )
     conn.commit()
     _tabla_ok = True
 
@@ -249,7 +276,8 @@ def listar_detalle(cur, n_orden: str) -> List[dict]:
 def listar_historial(cur, n_orden: str, limite: int = 30) -> List[dict]:
     cur.execute(
         """
-        SELECT id, accion, estado_anterior, estado_nuevo, foto_ruta, obs, usuario, creado_at
+        SELECT id, accion, estado_anterior, estado_nuevo, foto_ruta, obs, usuario, creado_at,
+               drive_estado, drive_url, local_borrado
         FROM despacho_entrega_log
         WHERE n_orden = %s
         ORDER BY creado_at DESC, id DESC
@@ -263,19 +291,22 @@ def listar_historial(cur, n_orden: str, limite: int = 30) -> List[dict]:
     return filas
 
 
-def foto_de_orden(cur, n_orden: str, foto_id: int) -> Optional[str]:
-    """Ruta absoluta de una foto, solo si pertenece a esa orden."""
+def foto_de_orden(cur, n_orden: str, foto_id: int) -> Tuple[Optional[str], Optional[str]]:
+    """(ruta local si existe, enlace de Drive si existe) de una foto, solo si es de esa orden."""
     cur.execute(
-        "SELECT foto_ruta FROM despacho_entrega_log WHERE id = %s AND n_orden = %s AND accion = 'foto'",
+        "SELECT foto_ruta, drive_url FROM despacho_entrega_log "
+        "WHERE id = %s AND n_orden = %s AND accion = 'foto'",
         (int(foto_id), n_orden),
     )
     row = cur.fetchone()
-    if not row or not row.get("foto_ruta"):
-        return None
-    ruta = os.path.normpath(os.path.join(FOTOS_ROOT, row["foto_ruta"]))
-    if not ruta.startswith(os.path.normpath(FOTOS_ROOT) + os.sep):
-        return None
-    return ruta if os.path.isfile(ruta) else None
+    if not row:
+        return None, None
+    ruta = None
+    if row.get("foto_ruta"):
+        r = os.path.normpath(os.path.join(FOTOS_ROOT, row["foto_ruta"]))
+        if r.startswith(os.path.normpath(FOTOS_ROOT) + os.sep) and os.path.isfile(r):
+            ruta = r
+    return ruta, row.get("drive_url")
 
 
 # --------------------------------------------------------------------------- escrituras
@@ -286,11 +317,13 @@ def _log(cur, n_orden, accion, usuario, estado_anterior=None, estado_nuevo=None,
     cur.execute(
         """
         INSERT INTO despacho_entrega_log
-            (n_orden, accion, estado_anterior, estado_nuevo, foto_ruta, obs, usuario, creado_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            (n_orden, accion, estado_anterior, estado_nuevo, foto_ruta, obs, usuario, creado_at,
+             drive_estado)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (n_orden, accion, estado_anterior, estado_nuevo, foto_ruta,
-         (obs or "").strip()[:500] or None, usuario, cuando or datetime.now()),
+         (obs or "").strip()[:500] or None, usuario, cuando or datetime.now(),
+         "pendiente" if accion == "foto" else None),
     )
 
 
