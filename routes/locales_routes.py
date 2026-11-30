@@ -52,6 +52,9 @@ def _sucursal_activa(cur):
     fija = _sucursal_fija()
     if fija:
         return int(fija), None
+    if not _puede_config():
+        # Usuario de local sin sucursal asignada: no ve ninguna (no se le ofrecen todas).
+        return None, None
     opciones = L.sucursales_con_puntos(cur)
     elegida = request.args.get("sucursal_id", type=int) or session.get("loc_sucursal")
     ids = {o["sucursal_id"] for o in opciones}
