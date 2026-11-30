@@ -152,7 +152,16 @@ def temperatura():
                                                "form": request.form.to_dict()}
                     return redirect(url_for("locales.temperatura", turno=turno, fecha=fecha.isoformat()))
                 session.pop("loc_borrador", None)
-                flash(f"Turno {dict((t[0], t[1]) for t in L.TURNOS)[turno].lower()} guardado: {n} temperaturas.", "success")
+                with conn.cursor() as c2:
+                    sin_accion = [p["nombre"] for p in L.puntos(c2, sid) if p["id"] in valores
+                                  and (L.parse_temp(valores[p["id"]]["temp"]) is not None)
+                                  and L.fuera_de_rango(L.parse_temp(valores[p["id"]]["temp"]), p["rango_min"], p["rango_max"])
+                                  and not (valores[p["id"]]["accion"] or "").strip()]
+                msg = f"Turno {dict((t[0], t[1]) for t in L.TURNOS)[turno].lower()} guardado: {n} temperaturas."
+                if sin_accion:
+                    flash(msg + " Fuera de rango sin acción anotada: " + ", ".join(sin_accion) + ".", "warning")
+                else:
+                    flash(msg, "success")
                 return redirect(url_for("locales.menu"))
 
             pts = L.puntos(cur, sid)
@@ -176,7 +185,8 @@ def temperatura():
         turno=turno, turnos=L.TURNOS, avance=avance,
         equipos=[p for p in pts if p["clase"] == "equipo"], productos=[p for p in pts if p["clase"] == "producto"],
         responsables=resp, responsable_sel=responsable_sel, acciones=L.ACCIONES_CORRECTIVAS,
-        puede_config=_puede_config(), ya_guardado=bool(guardadas),
+        puede_config=_puede_config(), ya_guardado=bool(guardadas), con_borrador=bool(form_previo),
+        clave_borrador=f"loc-temp:{sid}:{fecha.isoformat()}:{turno}",
     )
 
 

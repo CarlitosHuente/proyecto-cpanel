@@ -151,7 +151,8 @@ def turno_actual(ahora: Optional[datetime] = None) -> str:
 def parse_temp(txt) -> Optional[float]:
     if txt is None:
         return None
-    s = str(txt).strip().replace(",", ".").replace("°", "").replace("C", "").strip()
+    s = (str(txt).strip().replace(",", ".").replace("°", "").replace("C", "")
+         .replace("\u2212", "-").replace("\u2013", "-").replace(" ", ""))
     if not s:
         return None
     try:
@@ -356,10 +357,7 @@ def guardar_turno(conn, sucursal_id: int, fecha: date, turno: str, valores: Dict
             continue
         fuera = fuera_de_rango(t, p["rango_min"], p["rango_max"])
         accion = (v.get("accion") or "").strip()[:255]
-        if fuera and not accion:
-            errores.append(f"{p['nombre']}: está fuera de rango, indica qué se hizo.")
-            continue
-        filas.append((pid, t, fuera, accion if fuera else None, (v.get("obs") or "").strip()[:255] or None))
+        filas.append((pid, t, fuera, (accion or None) if fuera else None, (v.get("obs") or "").strip()[:255] or None))
     if errores:
         return 0, errores
     if not filas:

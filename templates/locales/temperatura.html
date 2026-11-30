@@ -2,7 +2,7 @@
 {% from "entregas/_iconos.html" import ico %}
 {% block title %}Temperaturas{% endblock %}
 {% block app_name %}Huente Locales{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=2">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=3">{% endblock %}
 
 {% macro fila(p) -%}
 <div class="l-row" data-fila data-min="{{ p.rango_min }}" data-max="{{ p.rango_max }}">
@@ -11,13 +11,14 @@
       <b>{{ p.nombre }}</b>
       <small>{{ p.tipo }} · rango {{ p.rango_txt }}</small>
     </div>
+    <button type="button" class="l-signo" data-signo aria-label="Cambiar signo (negativo) {{ p.nombre }}">±</button>
     <label class="l-temp">
       <input type="text" name="t_{{ p.id }}" value="{{ p.valor }}" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Temperatura {{ p.nombre }} en grados" data-temp>
       <span>°C</span>
     </label>
   </div>
   <div class="l-accion" data-accion hidden>
-    <b>Fuera de rango: ¿qué se hizo?</b>
+    <b>Fuera de rango: ¿qué se hizo? <span style="font-weight:400">(recomendado)</span></b>
     {% set otra = p.accion and p.accion not in acciones %}
     <select name="a_{{ p.id }}" aria-label="Acción correctiva {{ p.nombre }}" data-accion-sel>
       <option value="">Elegir acción correctiva…</option>
@@ -38,9 +39,7 @@
   </div>
 </header>
 
-<form method="post" class="e-main" id="form-temp" data-temperaturas style="padding-bottom: 8px">
-  <input type="hidden" name="turno" value="{{ turno }}">
-  <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
+<div class="e-main" style="padding-bottom:0; gap:10px">
   {% include "locales/_sucursal.html" %}
   {% if puede_config %}
   <label class="e-sub" style="display:flex; gap:8px; align-items:center">Día
@@ -48,6 +47,10 @@
            onchange="location.href='?turno={{ turno }}&fecha='+this.value">
   </label>
   {% endif %}
+</div>
+<form method="post" class="e-main" id="form-temp" data-temperaturas data-borrador="{{ clave_borrador }}" data-servidor="{{ '1' if (ya_guardado or con_borrador) else '0' }}" style="padding-bottom: 8px">
+  <input type="hidden" name="turno" value="{{ turno }}">
+  <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
   <nav class="e-tabs l-tabs" aria-label="Turno">
     {% for tid, label, _, _ in turnos %}
     {% set a = avance[tid] %}
@@ -59,12 +62,12 @@
 
   <label style="display:flex; gap:10px; align-items:center" class="e-sub">Responsable
     {% if responsables %}
-    <select name="responsable" class="l-sel" style="flex:1" required>
+    <select name="responsable" class="l-sel" style="flex:1">
       <option value="">Elegir…</option>
       {% for r in responsables %}<option {% if r.nombre == responsable_sel %}selected{% endif %}>{{ r.nombre }}</option>{% endfor %}
     </select>
     {% else %}
-    <input type="text" name="responsable" value="{{ responsable_sel }}" class="l-sel" style="flex:1" placeholder="Nombre" required maxlength="120">
+    <input type="text" name="responsable" value="{{ responsable_sel }}" class="l-sel" style="flex:1" placeholder="Nombre" maxlength="120">
     {% endif %}
   </label>
 
@@ -81,5 +84,5 @@
   <span class="e-sub" style="text-align:center" data-resumen></span>
   <button type="submit" form="form-temp" class="e-btn ok big" data-guardar>Guardar turno {% for tid, label, _, _ in turnos %}{% if tid == turno %}{{ label|lower }}{% endif %}{% endfor %}</button>
 </footer>
-<script src="{{ url_for('static', filename='js/locales.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=2"></script>
 {% endblock %}
