@@ -1,0 +1,57 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Locales{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=2">{% endblock %}
+{% block body %}
+<header class="e-head">
+  <div class="e-head-top">
+    <div>
+      <div class="e-kicker">Huentelauquen · Locales</div>
+      <h1 class="e-title">{{ sucursal }}</h1>
+      <div class="e-sub">{{ hoy_txt }} · Turno {{ turno_label|lower }}</div>
+    </div>
+    <a class="e-avatar" href="{{ url_for('auth.logout') }}" aria-label="Cerrar sesión" title="Cerrar sesión" data-confirm="¿Cerrar sesión?">{{ ico('logout', 20) }}</a>
+  </div>
+  {% include "locales/_sucursal.html" %}
+  {% if avance %}
+    {% set a = avance[turno] %}
+    {% if a.completo %}
+    <a class="l-aviso ok" href="{{ url_for('locales.temperatura') }}">
+      <span style="color: var(--ok)">{{ ico('check', 24, 2.4) }}</span>
+      <span style="flex:1"><b>Temperaturas del turno {{ a.label|lower }} listas</b><small>{{ a.hechos }} de {{ a.total }}{% if a.fuera %} · {{ a.fuera }} fuera de rango{% endif %}</small></span>
+    </a>
+    {% else %}
+    <a class="l-aviso pend" href="{{ url_for('locales.temperatura') }}">
+      <span style="color: var(--arm-ink)">{{ ico('info', 24) }}</span>
+      <span style="flex:1"><b>Pendiente del turno {{ a.label|lower }}</b><small>Temperaturas: {{ a.hechos }} de {{ a.total }} registradas</small></span>
+      {{ ico('next', 20, 2.4) }}
+    </a>
+    {% endif %}
+  {% endif %}
+</header>
+<main class="e-main" style="gap:16px">
+  {% for g in grupos %}
+  <section class="l-grupo">
+    <h2>{{ g.titulo }}</h2>
+    <div class="l-grid">
+      {% for m in g["items"] %}
+      {% if m.href %}
+      <a class="l-tile" href="{{ m.href }}">
+      {% else %}
+      <div class="l-tile off" title="Todavía en AppSheet">
+      {% endif %}
+        <span class="l-ico {{ m.tono }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ m.d }}"/></svg></span>
+        <span class="l-lbl">{{ m.label }}</span>
+        {% if not m.href %}<span class="l-soon">Pronto</span>{% endif %}
+        {% if m.pendiente %}<span class="l-dot" aria-label="Pendiente en este turno"></span>{% endif %}
+      {% if m.href %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% if puede_config %}
+  <a class="e-btn line" href="{{ url_for('locales.configuracion') }}">Equipos, rangos y responsables</a>
+  {% endif %}
+</main>
+{% endblock %}

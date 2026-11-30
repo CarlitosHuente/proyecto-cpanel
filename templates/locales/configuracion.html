@@ -1,0 +1,67 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Configuración Locales{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=2">{% endblock %}
+{% block body %}
+<header class="e-bar">
+  <a class="e-back" href="{{ url_for('locales.menu') }}" aria-label="Volver al menú">{{ ico('back', 24) }}</a>
+  <div class="e-bar-txt"><small>{{ sucursal }}</small><strong>Equipos y responsables</strong></div>
+</header>
+<main class="e-main l-cfg">
+  {% include "locales/_sucursal.html" %}
+
+  <section class="e-sec">
+    <h2>Equipos y productos</h2>
+    <form method="post">
+      <input type="hidden" name="accion" value="puntos">
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Nombre</th><th>Tipo</th><th>Mín</th><th>Máx</th><th>Activo</th></tr></thead>
+        <tbody>
+        {% for p in puntos %}
+        <tr>
+          <td><input type="text" name="nom_{{ p.id }}" value="{{ p.nombre }}" aria-label="Nombre {{ p.codigo }}"><small class="e-sub">{{ p.codigo }}</small></td>
+          <td>{{ p.tipo }}</td>
+          <td><input type="text" class="num" name="min_{{ p.id }}" value="{{ '%g'|format(p.rango_min) }}" inputmode="decimal" aria-label="Mínimo {{ p.nombre }}"></td>
+          <td><input type="text" class="num" name="max_{{ p.id }}" value="{{ '%g'|format(p.rango_max) }}" inputmode="decimal" aria-label="Máximo {{ p.nombre }}"></td>
+          <td><input type="checkbox" name="act_{{ p.id }}" {% if p.activo %}checked{% endif %} aria-label="Activo {{ p.nombre }}" style="width:22px;height:22px"></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <button class="e-btn dark" style="margin-top:12px">Guardar cambios</button>
+    </form>
+    <form method="post" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px">
+      <input type="hidden" name="accion" value="nuevo_punto">
+      <input type="text" name="nombre" placeholder="Nuevo equipo o producto" required maxlength="120" style="flex:1 1 180px">
+      <select name="clase" class="l-sel" style="width:auto"><option value="equipo">Equipo</option><option value="producto">Producto</option></select>
+      <select name="tipo" class="l-sel" style="width:auto">{% for t in tipos %}<option>{{ t }}</option>{% endfor %}</select>
+      <button class="e-btn line" style="width:auto">Agregar</button>
+    </form>
+  </section>
+
+  <section class="e-sec">
+    <h2>Responsables</h2>
+    {% for r in responsables %}
+    <form method="post" style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+      <input type="hidden" name="accion" value="responsable_estado"><input type="hidden" name="id" value="{{ r.id }}">
+      <span style="{{ '' if r.activo else 'color: var(--muted); text-decoration: line-through' }}">{{ r.nombre }}</span>
+      <button class="e-btn ghost" style="width:auto; height:40px">{{ 'Desactivar' if r.activo else 'Activar' }}</button>
+    </form>
+    {% else %}<span class="e-sub">Aún no hay responsables para esta sucursal.</span>{% endfor %}
+    <form method="post" style="display:flex; gap:8px">
+      <input type="hidden" name="accion" value="responsable">
+      <input type="text" name="nombre" placeholder="Nombre y apellido" required maxlength="120" style="flex:1">
+      <button class="e-btn line" style="width:auto">Agregar</button>
+    </form>
+  </section>
+
+  <section class="e-sec">
+    <h2>AppSheet</h2>
+    <span class="e-sub">Mientras los locales sigan usando AppSheet, sus registros se copian solos a la web (cada 20 minutos, al abrir los informes SEREMI). Este botón lo hace ahora.</span>
+    <form method="post" action="{{ url_for('locales.sincronizar') }}"><button class="e-btn line">Traer registros de AppSheet</button></form>
+  </section>
+</main>
+{% endblock %}

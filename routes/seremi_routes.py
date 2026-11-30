@@ -1,6 +1,7 @@
 # routes/seremi_routes.py
 from flask import Blueprint, render_template, request, session, redirect, url_for
 from utils.sheet_cache import obtener_datos, obtener_fecha_actualizacion
+from utils import locales_seremi
 from services.resumen_service import MESES as NOMBRES_MESES
 from datetime import datetime
 import pandas as pd
@@ -14,6 +15,13 @@ seremi_bp = Blueprint("seremi", __name__, url_prefix="/seremi")
 # Lo borramos porque ahora usamos la Base de Datos.
 
 # --- NUEVA FUNCIÓN INTELIGENTE ---
+def _datos(hoja):
+    """Temperaturas desde la base (Huente Locales); el resto sigue desde la planilla."""
+    if locales_seremi.desde_db(hoja):
+        return locales_seremi.dataframe(hoja)
+    return obtener_datos(hoja)
+
+
 def obtener_filtro_sucursal_seremi():
     """
     1. Mira si el usuario tiene ID de sucursal en su sesión.
@@ -121,7 +129,7 @@ def _filtrar_periodo(df, mes, año):
 
 def _sucursales_selector(hoja, permisos_visuales):
     if permisos_visuales == "TODAS":
-        sucursales = sorted(obtener_datos(hoja)["SUCURSAL"].dropna().unique().tolist())
+        sucursales = sorted(_datos(hoja)["SUCURSAL"].dropna().unique().tolist())
         sucursales.insert(0, "TODAS")
         return sucursales
     return permisos_visuales
@@ -138,7 +146,7 @@ def _es_equipo_activo(valor):
 
 def _catalogo_equipos_activos(sucursal_activa):
     """Filas del CSV equipos_info con Activo=TRUE, opcionalmente por sucursal."""
-    df = obtener_datos("equipos_info")
+    df = _datos("equipos_info")
     df.columns = df.columns.str.strip().str.upper()
     if "ACTIVO" in df.columns:
         df = df[df["ACTIVO"].apply(_es_equipo_activo)]
@@ -235,7 +243,7 @@ def temperatura_equipos():
     if sucursal_activa is None:
         return render_template("403.html"), 403
 
-    df = _aplicar_fechas(obtener_datos("temperatura_equipos"), "temperatura_equipos")
+    df = _aplicar_fechas(_datos("temperatura_equipos"), "temperatura_equipos")
     mes, año, años = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df = _filtrar_periodo(df, mes, año)
@@ -270,7 +278,7 @@ def temperatura_productos():
     if sucursal_activa is None:
         return render_template("403.html"), 403
 
-    df = _aplicar_fechas(obtener_datos("temperatura_productos"), "temperatura_productos")
+    df = _aplicar_fechas(_datos("temperatura_productos"), "temperatura_productos")
     if "TEMPERATURA C°" in df.columns:
         df["TEMPERATURA C°"] = df["TEMPERATURA C°"].astype(str).str.replace(",", ".", regex=False)
         df["TEMPERATURA C°"] = pd.to_numeric(df["TEMPERATURA C°"], errors="coerce")
@@ -480,7 +488,7 @@ def imprimir_temperatura_equipos():
     if sucursal_activa is None:
         return "Acceso Denegado", 403
 
-    df = _aplicar_fechas(obtener_datos("temperatura_equipos"), "temperatura_equipos")
+    df = _aplicar_fechas(_datos("temperatura_equipos"), "temperatura_equipos")
     mes, año, _ = _resolver_periodo(request, df, sucursal_activa)
     df = _filtrar_sucursal(df, sucursal_activa)
     df = _filtrar_periodo(df, mes, año)
@@ -498,7 +506,7 @@ def imprimir_temperatura_productos():
     if sucursal_activa is None:
         return "Acceso Denegado", 403
 
-    df = _aplicar_fechas(obtener_datos("temperatura_productos"), "temperatura_productos")
+    df = _aplicar_fechas(_datos("temperatura_productos"), "temperatura_productos")
     if "TEMPERATURA C°" in df.columns:
         df["TEMPERATURA C°"] = df["TEMPERATURA C°"].astype(str).str.replace(",", ".", regex=False)
         df["TEMPERATURA C°"] = pd.to_numeric(df["TEMPERATURA C°"], errors="coerce")

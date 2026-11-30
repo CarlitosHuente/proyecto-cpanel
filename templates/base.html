@@ -308,6 +308,11 @@
             <span class="texto-menu">DespachoWeb</span>
         </a>
         {% endif %}
+        {% if tiene_permiso(session.get('rol'), 'locales.temperatura') or tiene_permiso(session.get('rol'), 'locales.config') %}
+        <a href="{{ url_for('locales.menu') }}">
+            <span class="texto-menu">Huente Locales</span>
+        </a>
+        {% endif %}
         {% if tiene_permiso(session.get('rol'), 'despacho_web.entregas') %}
         <a href="{{ url_for('entregas.lista') }}">
             <span class="texto-menu">Entregas (celular)</span>

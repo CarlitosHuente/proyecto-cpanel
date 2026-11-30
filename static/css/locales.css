@@ -1,0 +1,40 @@
+/* Huente Locales — complementa entregas.css (misma base móvil) */
+.l-grupo { display: flex; flex-direction: column; gap: 8px; }
+.l-grupo h2 { margin: 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.l-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.l-tile { position: relative; background: #fff; border-radius: 16px; padding: 12px 4px 10px; display: flex; flex-direction: column;
+  align-items: center; gap: 7px; box-shadow: 0 1px 2px rgba(16,24,40,.06); color: var(--ink); min-height: 104px; }
+.l-tile span.l-lbl { font-size: 12px; font-weight: 600; line-height: 1.2; text-align: center; }
+.l-tile.off { opacity: .55; box-shadow: none; background: #F8F9FA; }
+.l-tile .l-soon { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.l-ico { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
+.l-ico.azul { background: var(--ruta-soft); color: var(--ruta-ink); }
+.l-ico.ambar { background: var(--arm-soft); color: var(--arm-ink); }
+.l-dot { position: absolute; top: 7px; right: 9px; width: 12px; height: 12px; border-radius: 6px; background: var(--brand); border: 2px solid #fff; }
+.l-aviso { display: flex; align-items: center; gap: 12px; border-radius: 16px; padding: 12px 14px; color: var(--ink); }
+.l-aviso.pend { background: var(--arm-soft); }
+.l-aviso.ok { background: var(--ok-soft); }
+.l-aviso b { display: block; font-size: 15px; }
+.l-aviso small { font-size: 13px; color: var(--muted); }
+.l-sel { height: 44px; border: 1px solid #D0D5DD; border-radius: 12px; padding: 0 12px; font-size: 15px; font-weight: 600; background: #fff; width: 100%; }
+.l-row { background: #fff; border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(16,24,40,.06); }
+.l-row.fuera { box-shadow: inset 0 0 0 2px #C42B2B; }
+.l-row-top { display: flex; align-items: center; gap: 10px; }
+.l-row-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.l-row-txt b { font-size: 15px; }
+.l-row-txt small { font-size: 12px; color: var(--muted); }
+.l-temp { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 12px; border-radius: 12px; background: var(--bg); color: var(--muted); }
+.l-temp input { width: 70px; border: 0; background: transparent; font-size: 22px; font-weight: 800; text-align: right; color: inherit; outline: none; }
+.l-temp span { font-size: 14px; font-weight: 700; }
+.l-temp.ok { background: var(--ok-soft); color: var(--ok-ink); }
+.l-temp.mal { background: #FDECEC; color: #A11B1B; }
+.l-accion { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid #F3C7C7; }
+.l-accion[hidden], .l-accion [hidden] { display: none; }
+.l-accion b { font-size: 13px; color: #8A1C1C; }
+.l-accion select, .l-accion input { height: 44px; border: 1px solid #E5A3A3; border-radius: 12px; padding: 0 10px; font-size: 14px; background: #fff; }
+.l-sec-t { margin: 8px 4px 0; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.l-tabs a .l-ok { color: var(--ok-ink); }
+.l-cfg table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.l-cfg td, .l-cfg th { padding: 6px 4px; border-bottom: 1px solid #EEF0F2; text-align: left; vertical-align: middle; }
+.l-cfg input[type=text] { width: 100%; height: 38px; border: 1px solid #D0D5DD; border-radius: 10px; padding: 0 8px; font-size: 14px; }
+.l-cfg input.num { width: 58px; text-align: right; }

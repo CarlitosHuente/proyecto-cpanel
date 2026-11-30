@@ -123,13 +123,33 @@
 
 ## 6. Seremi
 
-**Objetivo:** controles sanitarios desde Google Sheets CSV (`utils/sheet_cache.py`).
+**Objetivo:** controles sanitarios desde Google Sheets CSV (`utils/sheet_cache.py`). Temperaturas (equipos y productos) se leen desde la base de Huente Locales (§ 6b).
 
 - Vistas + prints: `routes/seremi_routes.py`, `templates/seremi/*.html`, `templates/seremi/print_*.html`.
 - Filtros mensuales: sucursal + mes + año (`?año=` / `?anio=`). Default año: actual con datos o más reciente; años &lt; 2010 ignorados.
 - Grillas día 1…N con `calendar.monthrange`.
 - **Temperatura equipos:** lista maestra desde CSV `equipos_info`; solo filas con `Activo=TRUE`. Inactivos no se muestran aunque tengan lecturas; activos sin lecturas en el mes aparecen con grilla vacía. Vista e impresión comparten la misma regla.
 - Cambio aceite: filtro mes+año; últimos 20 del período.
+
+---
+
+## 6b. Huente Locales (app de los locales)
+
+**Objetivo:** reemplazar de a poco la app AppSheet «Huentelauquen_Locales» (planilla Google del mismo nombre). Menú de íconos como AppSheet; cada módulo se habilita al construirse. **Base:** `/locales` (`locales_bp`). **Permisos:** `locales` → `locales.temperatura` (registrar), `locales.config` (equipos, rangos, responsables, sincronizar).
+
+| Pantalla | Ruta | Qué hace |
+|----------|------|----------|
+| Menú | `GET /locales/` | Sucursal del usuario (`session.sucursal_id`; sin sucursal → selector), aviso de lo pendiente del turno, íconos: Control sanitario (Temperatura, Productos, Personal, Sanitización) y Cocina y local (Cambio aceite, Calidad aceite, Mantenciones, Recepción, Cambio de turno). Los no construidos salen en gris «Pronto». |
+| Temperaturas | `GET/POST /locales/temperatura?turno=` | Un formulario por turno con todos los equipos y productos activos. Turnos: apertura (<14 h), tarde (14–19 h), cierre (≥19 h). Verde/rojo según el rango del punto; fuera de rango exige acción correctiva; rechaza valores imposibles (<−40 o >60). Volver a guardar el mismo turno corrige (no duplica). Jefatura (`locales.config`) puede corregir hasta 7 días atrás. |
+| Configuración | `GET/POST /locales/configuracion` | Nombre, rango y activo de cada equipo/producto; agregar puntos; responsables por sucursal (lista a mano); botón «Traer registros de AppSheet». |
+
+**Datos (se crean solos, `utils/locales_db.py`):** `loc_punto` (catálogo por sucursal: clase equipo/producto, tipo, rango), `loc_responsable`, `loc_temp_lectura` (punto, fecha, turno, hora, temperatura, fuera_rango, acción, responsable, usuario, origen web/appsheet, dudoso, clave única). Rangos iniciales (30/11/2026): refrigeración 0–5 °C, bebidas 0–8 °C, congelado −25 a −15 °C, productos 0–5 °C.
+
+**Convivencia con AppSheet (`utils/locales_sync.py`):** importa las hojas Temperatura y Temperatura_Productos (CSV publicados) a `loc_temp_lectura`, sin duplicar (clave hash). Normaliza «Viña» → Viña del Mar y espacios; descarta fechas < 2025; marca dudosas las imposibles. Corre como máximo cada 20 min al abrir los informes SEREMI de temperaturas, o con el botón de Configuración.
+
+**SEREMI:** temperatura equipos/productos y el catálogo de equipos se leen desde la base (`utils/locales_seremi.py`, mismas columnas que el CSV). `SEREMI_TEMPERATURAS=sheet` vuelve a la planilla.
+
+**Archivos:** `routes/locales_routes.py`, `utils/locales_db.py`, `utils/locales_sync.py`, `utils/locales_seremi.py`, `templates/locales/*`, `static/css/locales.css`, `static/js/locales.js` (usa la base móvil de `templates/entregas/_base.html`).
 
 ---
 

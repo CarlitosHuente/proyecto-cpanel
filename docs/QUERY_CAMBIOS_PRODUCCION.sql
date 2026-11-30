@@ -953,3 +953,10 @@ DELETE FROM ventas_comercial WHERE carga_id = 366 AND fecha = '2026-05-24';  -- 
 -- ALTER TABLE despacho_entrega_log ADD COLUMN local_borrado TINYINT NOT NULL DEFAULT 0;
 -- UPDATE despacho_entrega_log SET drive_estado = 'pendiente' WHERE accion = 'foto' AND drive_estado IS NULL;
 -- Rollback: no hace falta (columnas extra no molestan a la versión anterior).
+
+
+-- [2026-11-30] [IA] [Huente Locales: loc_punto, loc_responsable, loc_temp_lectura]
+-- La app las crea y siembra sola (utils/locales_db.py, asegurar_tablas). DDL completo en ese archivo.
+-- Historial: utils/locales_sync.sincronizar(forzar=True) importa desde la planilla AppSheet.
+-- Rollback: DROP TABLE loc_temp_lectura; DROP TABLE loc_responsable; DROP TABLE loc_punto;
+--           y SEREMI_TEMPERATURAS=sheet para que SEREMI vuelva a leer la planilla.

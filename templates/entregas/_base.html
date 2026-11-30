@@ -6,11 +6,12 @@
 <meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Entregas">
+<meta name="apple-mobile-web-app-title" content="{% block app_name %}Entregas{% endblock %}">
 <title>{% block title %}Entregas{% endblock %} · Huentelauquen</title>
 <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}">
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/entregas.css') }}?v=4">
+{% block head %}{% endblock %}
 </head>
 <body>
 <div class="e-app">

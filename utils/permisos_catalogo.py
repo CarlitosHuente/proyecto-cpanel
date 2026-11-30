@@ -73,6 +73,15 @@ CATALOGO: List[dict] = [
         "hijos": [],
     },
     {
+        "id": "locales",
+        "label": "Huente Locales",
+        "desc": "App de los locales (reemplaza AppSheet Huentelauquen_Locales): temperaturas y controles.",
+        "hijos": [
+            {"id": "locales.temperatura", "label": "Temperaturas", "desc": "Registrar temperaturas de equipos y productos por turno."},
+            {"id": "locales.config", "label": "Configuración", "desc": "Equipos, rangos, responsables y traer registros de AppSheet."},
+        ],
+    },
+    {
         "id": "despacho_web",
         "label": "DespachoWeb",
         "desc": "Carga PDF facturas tienda web y órdenes para despacho (AppSheet).",
@@ -214,6 +223,7 @@ PAGINAS_INICIO: List[dict] = [
     {"endpoint": "arqueo_caja.index", "label": "Arqueo de Caja"},
     {"endpoint": "despacho_web.index", "label": "DespachoWeb"},
     {"endpoint": "entregas.lista", "label": "Entregas (celular)"},
+    {"endpoint": "locales.menu", "label": "Huente Locales"},
     {"endpoint": "buk.asistencia", "label": "Buk — Asistencia / Marcajes"},
     {"endpoint": "buk.ausencias", "label": "Buk — Ausencias mensuales"},
     {"endpoint": "buk.calendario", "label": "Buk — Calendario mensual"},

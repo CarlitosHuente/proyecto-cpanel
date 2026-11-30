@@ -8,6 +8,13 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-30 — Huente Locales: menú y temperaturas en la web
+
+- Nueva app `/locales` con menú de íconos (como AppSheet). Primer módulo: Temperaturas (equipos + productos) por turno, con rangos por equipo, acción correctiva obligatoria fuera de rango y responsables por sucursal.
+- Tablas `loc_punto`, `loc_responsable`, `loc_temp_lectura` (se crean solas, catálogo sembrado desde la hoja Equipos).
+- Importación del historial de AppSheet (~23.900 lecturas de equipos y ~9.100 de productos) y sincronización cada 20 min mientras convivan.
+- Informes SEREMI de temperaturas leen desde la base.
+
 ## 2026-11-30 — Entregas: aviso WhatsApp según estado y Retiro Costanera
 
 - Botón WhatsApp con mensaje precargado: Pendiente («su despacho va en camino») y Retiro Costanera («disponible para retiro»).

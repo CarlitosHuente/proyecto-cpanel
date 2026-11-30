@@ -1,0 +1,9 @@
+{% if opciones %}
+<form method="get" style="display:flex; gap:8px; align-items:center">
+  <label class="e-sub" for="suc-sel" style="flex:none">Sucursal</label>
+  <select id="suc-sel" name="sucursal_id" class="l-sel" onchange="this.form.submit()">
+    {% for s in opciones %}<option value="{{ s.sucursal_id }}" {% if s.nombre_sucursal == sucursal %}selected{% endif %}>{{ s.nombre_sucursal }}</option>{% endfor %}
+  </select>
+  <noscript><button class="e-btn line" style="width:auto">Ver</button></noscript>
+</form>
+{% endif %}
