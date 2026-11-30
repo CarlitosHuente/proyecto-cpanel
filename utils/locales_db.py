@@ -22,12 +22,14 @@ TURNOS = (
 )
 TURNO_IDS = tuple(t[0] for t in TURNOS)
 
-# Rangos aprobados (30/11/2026). Editables por punto en Configuración.
+# Rangos aprobados (30/11/2026, ajustados el mismo día a 0–8 °C para refrigeración y productos).
+# Editables por punto en Configuración. Equipos refrigerados que operan bajo cero (COS002, EGA001,
+# EM007, VM002, EM004) quedaron en 0–5 °C a la espera de su rango propio.
 RANGOS_TIPO = {
-    "Refrigeración": (0.0, 5.0),
+    "Refrigeración": (0.0, 8.0),
     "Bebidas": (0.0, 8.0),
     "Congelado": (-25.0, -15.0),
-    "Producto": (0.0, 5.0),
+    "Producto": (0.0, 8.0),
 }
 ACCIONES_CORRECTIVAS = (
     "Se ajustó el termostato",

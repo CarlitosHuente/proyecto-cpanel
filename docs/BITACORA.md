@@ -15,6 +15,7 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 - Importación del historial de AppSheet (~23.900 lecturas de equipos y ~9.100 de productos) y sincronización cada 20 min mientras convivan.
 - Informes SEREMI de temperaturas leen desde la base.
 - Corrección manual de registros para jefatura (editar o excluir, con traza).
+- Rangos: productos y refrigeración pasan a 0–8 °C (salvo congelados y 5 equipos con lecturas bajo cero); fuera de rango del historial recalculado (de 15.708 a 9.685).
 
 ## 2026-11-30 — Entregas: aviso WhatsApp según estado y Retiro Costanera
 
