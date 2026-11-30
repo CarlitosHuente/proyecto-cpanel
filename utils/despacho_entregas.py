@@ -156,7 +156,8 @@ def mensaje_aviso(orden: dict) -> Optional[str]:
         return f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, su despacho va en camino."
     if estado == "Retiro Costanera":
         return (f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, "
-                "el cual se encuentra disponible para retiro.")
+                "el cual se encuentra disponible para retiro.\n"
+                "Para retiro en Costanera Center 5to Piso, desde las 10:00 a las 21:00 hrs todos los dias.")
     return None
 
 
