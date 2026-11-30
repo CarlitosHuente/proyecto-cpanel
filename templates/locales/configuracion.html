@@ -10,7 +10,10 @@
 </header>
 <main class="e-main l-cfg">
   {% include "locales/_sucursal.html" %}
-  <a class="e-btn dark" href="{{ url_for('locales.registros') }}">Corregir registros de temperatura</a>
+  <div class="e-links">
+    <a class="e-btn dark" href="{{ url_for('locales.registros') }}">Corregir registros</a>
+    <a class="e-btn dark" href="{{ url_for('locales.faltantes') }}">Faltantes y carga</a>
+  </div>
 
   <section class="e-sec">
     <h2>Equipos y productos</h2>

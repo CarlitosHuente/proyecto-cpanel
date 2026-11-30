@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, current_app, flash, redirect, render_template, request, session, url_for
 
 from utils import locales_db as L
+from utils import locales_faltantes as F
 from utils import locales_sync
 from utils.auth import login_requerido, permiso_alguno, permiso_modulo, tiene_permiso
 from utils.db import get_db_connection
@@ -293,6 +294,78 @@ def registros():
     turnos = dict((t[0], t[1]) for t in L.TURNOS)
     return render_template("locales/registros.html", sucursal=nombre, opciones=opciones, fecha=fecha,
                            hoy=date.today(), filas=filas, turnos=turnos)
+
+
+def _filtros_faltantes(cur):
+    dias = request.values.get("dias", type=int)
+    if dias not in F.PERIODOS:
+        dias = 30
+    clase = request.values.get("clase", "")
+    if clase not in ("equipo", "producto"):
+        clase = ""
+    opciones = L.sucursales_con_puntos(cur)
+    validos = {o["sucursal_id"] for o in opciones}
+    pedida = request.values.get("sucursal", type=int)
+    ids = [pedida] if pedida in validos else sorted(validos)
+    return dias, clase, opciones, (pedida if pedida in validos else None), ids
+
+
+@locales_bp.route("/faltantes", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_CONFIG)
+def faltantes():
+    """Reporte de temperaturas faltantes (30/60/90 días) + carga masiva del mismo Excel."""
+    resultado = None
+    locales_sync.sincronizar()  # que cuente lo último registrado en AppSheet (máx. cada 20 min)
+    conn = _conn()
+    try:
+        if request.method == "POST":
+            archivo = request.files.get("archivo")
+            if not archivo or not archivo.filename:
+                flash("Elige el Excel a cargar.", "warning")
+            elif not archivo.filename.lower().endswith((".xlsx", ".xlsm")):
+                flash("El archivo debe ser Excel (.xlsx).", "danger")
+            else:
+                with conn.cursor() as cur:
+                    filas, errores, vacias = F.leer_carga(cur, archivo)
+                resultado = {"errores": errores, "vacias": vacias, "validas": len(filas), "nombre": archivo.filename}
+                if not errores:
+                    resultado.update(F.guardar_carga(conn, filas, session.get("usuario", "")))
+                    current_app.logger.info("Locales: carga masiva %s por %s: %s", archivo.filename,
+                                            session.get("usuario"), {k: v for k, v in resultado.items() if k != "errores"})
+        with conn.cursor() as cur:
+            dias, clase, opciones, suc_sel, ids = _filtros_faltantes(cur)
+            desde, hasta = F.rango_fechas(dias)
+            filas, resumen = F.faltantes(cur, ids, desde, hasta, clase)
+    finally:
+        conn.close()
+    total = {"esperados": sum(r["esperados"] for r in resumen.values()), "faltan": len(filas)}
+    total["cumplimiento"] = round(100 * (total["esperados"] - total["faltan"]) / total["esperados"], 1) if total["esperados"] else 100.0
+    return render_template("locales/faltantes.html", dias=dias, clase=clase, opciones=opciones, suc_sel=suc_sel,
+                           desde=desde, hasta=hasta, resumen=sorted(resumen.values(), key=lambda r: r["sucursal"]),
+                           total=total, periodos=F.PERIODOS, resultado=resultado)
+
+
+@locales_bp.route("/faltantes/excel")
+@login_requerido
+@permiso_modulo(P_CONFIG)
+def faltantes_excel():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            dias, clase, opciones, suc_sel, ids = _filtros_faltantes(cur)
+            desde, hasta = F.rango_fechas(dias)
+            filas, _ = F.faltantes(cur, ids, desde, hasta, clase)
+            nombre_suc = next((o["nombre_sucursal"] for o in opciones if o["sucursal_id"] == suc_sel), "Todas")
+    finally:
+        conn.close()
+    titulo = f"Temperaturas faltantes · {nombre_suc} · {desde:%d-%m-%Y} a {hasta:%d-%m-%Y} ({len(filas)} espacios)"
+    datos = F.excel_faltantes(filas, titulo)
+    import unicodedata
+    suc_ascii = unicodedata.normalize("NFKD", nombre_suc).encode("ascii", "ignore").decode().replace(" ", "_").replace(".", "")
+    archivo = f"temperaturas_faltantes_{suc_ascii}_{dias}d_{hasta:%Y%m%d}.xlsx"
+    return Response(datos, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{archivo}"', "Cache-Control": "no-store"})
 
 
 @locales_bp.route("/sincronizar", methods=["POST"])

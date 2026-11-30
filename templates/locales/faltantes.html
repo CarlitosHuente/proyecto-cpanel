@@ -1,0 +1,86 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Temperaturas faltantes{% endblock %}
+{% block app_name %}Huente Locales{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=3">{% endblock %}
+{% block body %}
+<header class="e-bar">
+  <a class="e-back" href="{{ url_for('locales.menu') }}" aria-label="Volver al menú">{{ ico('back', 24) }}</a>
+  <div class="e-bar-txt"><small>Huente Locales</small><strong>Temperaturas faltantes</strong></div>
+</header>
+<main class="e-main l-cfg">
+  <form method="get" class="e-sec" style="gap:10px">
+    <div class="e-tabs" role="radiogroup" aria-label="Período">
+      {% for d in periodos %}
+      <a href="{{ url_for('locales.faltantes', dias=d, sucursal=suc_sel, clase=clase or None) }}" {% if d == dias %}aria-current="page"{% endif %}>{{ d }} días</a>
+      {% endfor %}
+    </div>
+    <input type="hidden" name="dias" value="{{ dias }}">
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <select name="sucursal" class="l-sel" style="flex:1 1 160px" aria-label="Sucursal" onchange="this.form.submit()">
+        <option value="">Todas las sucursales</option>
+        {% for o in opciones %}<option value="{{ o.sucursal_id }}" {% if o.sucursal_id == suc_sel %}selected{% endif %}>{{ o.nombre_sucursal }}</option>{% endfor %}
+      </select>
+      <select name="clase" class="l-sel" style="flex:1 1 140px" aria-label="Equipos o productos" onchange="this.form.submit()">
+        <option value="">Equipos y productos</option>
+        <option value="equipo" {% if clase == 'equipo' %}selected{% endif %}>Solo equipos</option>
+        <option value="producto" {% if clase == 'producto' %}selected{% endif %}>Solo productos</option>
+      </select>
+    </div>
+    <noscript><button class="e-btn line">Ver</button></noscript>
+    <span class="e-sub">Del {{ desde.strftime('%d-%m-%Y') }} al {{ hasta.strftime('%d-%m-%Y') }} · 3 turnos por día · solo equipos y productos activos</span>
+  </form>
+
+  {% if resultado %}
+  <section class="e-sec" style="{{ 'box-shadow: inset 0 0 0 2px #C42B2B' if resultado.errores else 'box-shadow: inset 0 0 0 2px #1B7A3A' }}">
+    <h2>Carga de «{{ resultado.nombre }}»</h2>
+    {% if resultado.errores %}
+      <span style="color:#8A1C1C; font-weight:700">No se guardó nada: corrige {{ 'este error' if resultado.errores|length == 1 else 'estos ' ~ resultado.errores|length ~ ' errores' }} y vuelve a subir el archivo.</span>
+      <ul class="e-hist" style="color:#8A1C1C">
+        {% for e in resultado.errores[:30] %}<li>{{ e }}</li>{% endfor %}
+        {% if resultado.errores|length > 30 %}<li>… y {{ resultado.errores|length - 30 }} más.</li>{% endif %}
+      </ul>
+    {% else %}
+      <span style="color: var(--ok-ink); font-weight:700">{{ resultado.guardadas }} temperaturas guardadas{% if resultado.fuera %} ({{ resultado.fuera }} fuera de rango){% endif %}.</span>
+      <span class="e-sub">{% if resultado.omitidas %}{{ resultado.omitidas }} ya estaban registradas y se omitieron. {% endif %}{{ resultado.vacias }} filas sin temperatura se ignoraron. El archivo no se guardó.</span>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="e-sec">
+    <h2>Resumen</h2>
+    <div style="display:flex; align-items:baseline; gap:10px">
+      <b style="font-size:28px">{{ total.cumplimiento }}%</b>
+      <span class="e-sub">registrado · faltan {{ '{:,}'.format(total.faltan).replace(',', '.') }} de {{ '{:,}'.format(total.esperados).replace(',', '.') }} tomas</span>
+    </div>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Sucursal</th><th>Cumpl.</th><th>Faltan</th><th>Apert.</th><th>Tarde</th><th>Cierre</th></tr></thead>
+      <tbody>
+      {% for r in resumen %}
+      <tr>
+        <td><b>{{ r.sucursal }}</b><br><small class="e-sub">{% for n, nom in r.peores %}{{ nom }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}</small></td>
+        <td style="font-weight:700; color: {{ '#1B6B35' if r.cumplimiento >= 90 else ('#7A4B00' if r.cumplimiento >= 60 else '#A11B1B') }}">{{ r.cumplimiento }}%</td>
+        <td>{{ r.faltan }}</td>
+        {% for t, n in r.por_turno.items() %}<td>{{ n }}</td>{% endfor %}
+      </tr>
+      {% else %}<tr><td colspan="6" class="e-sub">Sin equipos activos.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <a class="e-btn dark" href="{{ url_for('locales.faltantes_excel', dias=dias, sucursal=suc_sel, clase=clase or None) }}">Descargar Excel de faltantes</a>
+  </section>
+
+  <section class="e-sec">
+    <h2>Cargar Excel completado</h2>
+    <span class="e-sub">Sube el mismo Excel con la columna «Temperatura °C» llenada. Se revisa completo: si una fila tiene error no se guarda ninguna. Los espacios que ya tienen temperatura no se sobrescriben. El archivo no queda guardado.</span>
+    <form method="post" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:8px">
+      <input type="hidden" name="dias" value="{{ dias }}">
+      <input type="hidden" name="sucursal" value="{{ suc_sel or '' }}">
+      <input type="hidden" name="clase" value="{{ clase }}">
+      <input type="file" name="archivo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required aria-label="Excel completado">
+      <button class="e-btn ok">Cargar temperaturas</button>
+    </form>
+  </section>
+</main>
+{% endblock %}
