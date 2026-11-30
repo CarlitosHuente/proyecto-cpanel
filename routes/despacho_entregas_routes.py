@@ -127,7 +127,7 @@ def orden(n_orden):
         estados=svc.ESTADOS_OPERATIVOS,
         url_maps=svc.url_maps(o),
         url_tel=svc.url_tel(o),
-        url_wa=svc.url_whatsapp(o),
+        url_wa=svc.url_whatsapp(o, svc.mensaje_aviso(o)),
         abrir=request.args.get("abrir", ""),
         sync_drive=any(f.get("drive_estado") != "ok" and not f.get("local_borrado") for f in fotos),
     )

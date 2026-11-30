@@ -60,7 +60,7 @@
       <a class="e-icon-btn" href="{{ o.url_maps }}" target="_blank" rel="noopener" aria-label="Abrir en Maps">{{ ico('pin') }}</a>
       <a class="e-icon-btn" {% if o.url_tel %}href="{{ o.url_tel }}"{% else %}aria-disabled="true"{% endif %} aria-label="Llamar al cliente">{{ ico('tel') }}</a>
       <a class="e-icon-btn wa" {% if o.url_wa %}href="{{ o.url_wa }}" target="_blank" rel="noopener"{% else %}aria-disabled="true"{% endif %} aria-label="Escribir por WhatsApp">{{ ico('wa') }}</a>
-      {% if o.estado == 'En Ruta' %}
+      {% if o.estado in ('En Ruta', 'Retiro Costanera') %}
       <a class="e-btn ok grow" href="{{ url_for('entregas.orden', n_orden=o.n_orden, abrir='entregar') }}">{{ ico('check', 20, 2.4) }} Entregar</a>
       {% else %}
       <form method="post" action="{{ url_for('entregas.cambiar_estado', n_orden=o.n_orden) }}" style="flex:1; display:flex">

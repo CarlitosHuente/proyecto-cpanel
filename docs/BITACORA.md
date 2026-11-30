@@ -8,6 +8,11 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-30 — Entregas: aviso WhatsApp según estado y Retiro Costanera
+
+- Botón WhatsApp con mensaje precargado: Pendiente («su despacho va en camino») y Retiro Costanera («disponible para retiro»).
+- Retiro Costanera aparece en *Por entregar* (al final) con botón Entregar.
+
 ## 2026-11-30 — Entregas: fotos también en Drive (contabilidad/despachos)
 
 - Las fotos de entrega se copian en segundo plano a Drive `contabilidad/despachos/` (privada) vía el Apps Script `SubirArchivosRender`, con reintentos automáticos.

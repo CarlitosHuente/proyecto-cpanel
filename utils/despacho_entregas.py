@@ -29,13 +29,14 @@ FOTOS_ROOT = os.path.join(BASE_DIR, "uploads", "despacho_web", "entregas")
 # Estados que el repartidor puede marcar desde el celular (Anulado / Retiro Costanera quedan
 # para la oficina en DespachoWeb).
 ESTADOS_OPERATIVOS = ("Pendiente", "Armado", "En Ruta", "Entregada")
-ESTADOS_POR_ENTREGAR = ("En Ruta", "Armado", "Pendiente")  # orden en que se muestran
+ESTADOS_POR_ENTREGAR = ("En Ruta", "Armado", "Pendiente", "Retiro Costanera")  # orden en que se muestran
 
 # Siguiente paso natural según el estado actual (botón principal de cada tarjeta).
 SIGUIENTE = {
     "Pendiente": ("Armado", "Marcar armada"),
     "Armado": ("En Ruta", "Salir a ruta"),
     "En Ruta": ("Entregada", "Entregar"),
+    "Retiro Costanera": ("Entregada", "Entregar"),
 }
 
 EXT_FOTO = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
@@ -145,6 +146,20 @@ def mensaje_whatsapp(orden: dict, detalle: List[dict]) -> str:
     )
 
 
+def mensaje_aviso(orden: dict) -> Optional[str]:
+    """Mensaje que se precarga en WhatsApp según el estado (None = chat vacío)."""
+    nombre = (orden.get("cliente") or "").strip()
+    saludo = f"Hola {nombre}" if nombre else "Hola"
+    n = orden.get("n_orden")
+    estado = orden.get("estado")
+    if estado == "Pendiente":
+        return f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, su despacho va en camino."
+    if estado == "Retiro Costanera":
+        return (f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, "
+                "el cual se encuentra disponible para retiro.")
+    return None
+
+
 def url_whatsapp(orden: dict, texto: Optional[str] = None) -> Optional[str]:
     cel = celular_e164(orden)
     if not cel:
@@ -209,13 +224,16 @@ def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 1
         params.append(_inicio_hoy() - timedelta(days=6))
         orden_sql = "o.fecha_estado DESC"
     elif pestana == "todas":
-        where.append("(o.fecha_estado >= %s OR o.estado IN ('Pendiente', 'Armado', 'En Ruta'))")
+        where.append(
+            "(o.fecha_estado >= %s OR o.estado IN ('Pendiente', 'Armado', 'En Ruta', 'Retiro Costanera'))"
+        )
         params.append(_inicio_hoy() - timedelta(days=30))
         orden_sql = "o.fecha_estado DESC"
     else:
-        where.append("o.estado IN ('Pendiente', 'Armado', 'En Ruta')")
+        where.append("o.estado IN ('Pendiente', 'Armado', 'En Ruta', 'Retiro Costanera')")
         orden_sql = (
-            "FIELD(o.estado, 'En Ruta', 'Armado', 'Pendiente'), o.comuna ASC, o.n_orden ASC"
+            "FIELD(o.estado, 'En Ruta', 'Armado', 'Pendiente', 'Retiro Costanera'), "
+            "o.comuna ASC, o.n_orden ASC"
         )
 
     q = (buscar or "").strip()
@@ -248,7 +266,7 @@ def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 1
         r["siguiente"] = SIGUIENTE.get(r.get("estado"))
         r["url_maps"] = url_maps(r)
         r["url_tel"] = url_tel(r)
-        r["url_wa"] = url_whatsapp(r)
+        r["url_wa"] = url_whatsapp(r, mensaje_aviso(r))
         filas.append(r)
     return filas
 

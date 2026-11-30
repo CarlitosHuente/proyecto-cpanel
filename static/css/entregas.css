@@ -67,7 +67,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .e-badge.Armado { background: var(--arm-soft); color: var(--arm-ink); }
 .e-badge.En-Ruta { background: var(--ruta-soft); color: var(--ruta-ink); }
 .e-badge.Entregada { background: var(--ok-soft); color: var(--ok-ink); }
-.e-badge.Anulado, .e-badge.Retiro-Costanera { background: #FDECEC; color: #8A1C1C; }
+.e-badge.Anulado { background: #FDECEC; color: #8A1C1C; }
+.e-badge.Retiro-Costanera { background: #EFE9FF; color: #4B2C9A; }
 
 .e-actions { display: flex; gap: 8px; }
 .e-icon-btn { width: 52px; height: 52px; flex: none; border-radius: 14px; border: 1px solid #D0D5DD; background: #fff;
