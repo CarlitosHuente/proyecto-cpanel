@@ -57,21 +57,18 @@
     <h2>Fotos de respaldo ({{ fotos|length }})</h2>
     <div class="e-thumbs">
       {% for f in fotos %}
-      {% if f.local_borrado %}
-      <a class="e-thumb e-thumb-drive" href="{{ f.drive_url }}" target="_blank" rel="noopener" aria-label="Foto {{ loop.index }} en Drive">{{ ico('img', 24) }}<span>Drive</span></a>
-      {% else %}
-      <a href="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" target="_blank" rel="noopener">
-        <img src="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" alt="Foto {{ loop.index }} de la orden {{ o.n_orden }}" loading="lazy">
-      </a>
-      {% endif %}
+      <div class="e-ph-wrap">
+        {% if f.local_borrado %}
+        <a class="e-thumb e-thumb-drive" href="{{ f.drive_url }}" target="_blank" rel="noopener" aria-label="Foto {{ loop.index }} en Drive">{{ ico('img', 24) }}<span>Drive</span></a>
+        {% else %}
+        <a href="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" target="_blank" rel="noopener">
+          <img src="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" alt="Foto {{ loop.index }} de la orden {{ o.n_orden }}" loading="lazy">
+        </a>
+        {% endif %}
+        {% if f.drive_estado == 'ok' %}<span class="e-drive-ok" role="img" aria-label="Respaldada en Drive" title="Respaldada en Drive">{{ ico('check', 14, 3) }}</span>{% endif %}
+      </div>
       {% endfor %}
     </div>
-    {% set en_drive = fotos|selectattr('drive_estado', 'equalto', 'ok')|list %}
-    <span class="e-sub">
-      {% if en_drive|length == fotos|length %}Todas respaldadas en Drive (contabilidad/despachos).
-      {% else %}{{ en_drive|length }} de {{ fotos|length }} en Drive; el resto se sube sola en unos minutos.{% endif %}
-      {% if en_drive %}<a href="{{ en_drive[0].drive_url }}" target="_blank" rel="noopener">Ver en Drive</a>{% endif %}
-    </span>
   </section>
   {% endif %}
 
