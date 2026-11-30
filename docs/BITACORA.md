@@ -8,6 +8,14 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-11-30 — Entregas (celular) para el equipo de despacho
+
+- Motivo: el hosting bloqueó el acceso remoto a MySQL y AppSheet quedó sin datos. Los repartidores ahora registran entregas en la web.
+- Nueva sección **Entregas** (`/entregas`, permiso `despacho_web.entregas`, rol `despacho`): lista por estado con contadores y buscador, botones Maps / Llamar / WhatsApp, avance Pendiente → Armado → En ruta → Entregada, «Salir a ruta» masivo, confirmar entrega con fotos opcionales (comprimidas en el celular) y observación, agregar fotos después, nota «No se entregó», corrección de estado y aviso WhatsApp al cliente.
+- Bitácora `despacho_entrega_log` (se crea sola) con quién y cuándo; fotos en `uploads/despacho_web/entregas/`.
+- Sesión del rol `despacho`: 12 h sin uso (resto de roles sin cambio, 45 min).
+- Acceso directo «Entregas (celular)» en DespachoWeb y en el menú.
+
 ## 2026-11-29 — Arqueo de caja: más rápido y flujo guiado
 
 - **Portada con estado de 7 días** por sucursal: OK / diferencia / falta terreno / falta sistema y chips S·C1·C2; clic lleva a lo que falta o a la cuadratura.

@@ -1,0 +1,28 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Orden {{ o.n_orden }} entregada{% endblock %}
+{% block body %}
+<main class="e-done">
+  <div class="e-done-ico"><span style="color:#fff">{{ ico('check', 38, 2.6) }}</span></div>
+  <div style="display:flex; flex-direction:column; gap:6px">
+    <h1>Orden {{ o.n_orden }} {{ 'entregada' if o.estado == 'Entregada' else '· ' ~ o.estado }}</h1>
+    <p>{{ o.cliente or '' }}{% if o.comuna %} · {{ o.comuna }}{% endif %}</p>
+    {% if entrega %}
+    <p style="font-size:14px">{{ entrega.creado_at.strftime('%d/%m %H:%M') }} · registrado por {{ entrega.quien }}</p>
+    {% endif %}
+  </div>
+  <div class="e-strip">
+    <span style="flex:1; color:#3C4043; font-size:14px">
+      {% if n_fotos %}{{ n_fotos }} foto{{ '' if n_fotos == 1 else 's' }} de respaldo guardada{{ '' if n_fotos == 1 else 's' }}.
+      {% else %}Sin foto. Puedes agregarla ahora o más tarde desde la orden.{% endif %}
+    </span>
+    <a href="{{ url_for('entregas.orden', n_orden=o.n_orden, abrir='fotos') }}">Agregar</a>
+  </div>
+</main>
+<footer class="e-done-foot">
+  {% if url_wa %}
+  <a class="e-btn wa-soft" href="{{ url_wa }}" target="_blank" rel="noopener">{{ ico('wa') }} Avisar al cliente por WhatsApp</a>
+  {% endif %}
+  <a class="e-btn dark big" href="{{ url_for('entregas.lista') }}">Siguiente entrega {{ ico('next', 20, 2.4) }}</a>
+</footer>
+{% endblock %}

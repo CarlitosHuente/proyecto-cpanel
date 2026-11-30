@@ -34,6 +34,7 @@ DEFAULT_PERMISOS: Dict[str, List[str]] = {
     "logistica": ["sucursales", "productos", "categorias", "utilidades", "fabrica", "despacho_web"],
     "supervisor": ["fabrica_papaya"],
     "digitador": ["fabrica_papaya"],
+    "despacho": ["despacho_web.entregas"],
     "invitado": [],
 }
 

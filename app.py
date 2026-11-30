@@ -23,6 +23,7 @@ from routes.utilidades_routes import utilidades_bp
 from routes.precios_routes import precios_bp
 from routes.arqueo_caja_routes import arqueo_caja_bp
 from routes.despacho_web_routes import despacho_web_bp
+from routes.despacho_entregas_routes import entregas_bp
 from routes.buk_routes import buk_bp
 from routes.fabrica_papaya_routes import fabrica_papaya_bp
 from routes.drive_prueba_routes import drive_prueba_bp
@@ -40,6 +41,9 @@ from utils.formato_fecha import fecha_ddmmaaaa
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'))
 app.permanent_session_lifetime = timedelta(minutes=45) #Tiempo Maximo de inactividad.
 app.secret_key = obtener_secret_key()
+# Repartidores (rol despacho) mantienen la sesión 12 h en el celular; el resto, 45 min de inactividad.
+from utils.sesion_roles import SesionPorRol
+app.session_interface = SesionPorRol()
 
 # Cookies de sesión: HttpOnly + SameSite=Lax siempre.
 # Secure: apagado por defecto (local HTTP y deploy sin tocar cPanel).
@@ -89,6 +93,7 @@ app.register_blueprint(utilidades_bp)
 app.register_blueprint(precios_bp)
 app.register_blueprint(arqueo_caja_bp)
 app.register_blueprint(despacho_web_bp)
+app.register_blueprint(entregas_bp)
 app.register_blueprint(buk_bp)
 app.register_blueprint(fabrica_papaya_bp)
 app.register_blueprint(drive_prueba_bp)

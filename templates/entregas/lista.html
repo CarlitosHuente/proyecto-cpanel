@@ -1,0 +1,83 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Mis entregas{% endblock %}
+{% block body %}
+<header class="e-head">
+  <div class="e-head-top">
+    <div>
+      <div class="e-kicker">Huentelauquen · Despacho</div>
+      <h1 class="e-title">Mis entregas</h1>
+      <div class="e-sub">{{ hoy_txt }}</div>
+    </div>
+    <a class="e-avatar" href="{{ url_for('auth.logout') }}" aria-label="Cerrar sesión de {{ usuario_corto }}" title="Cerrar sesión" data-confirm="¿Cerrar sesión?">{{ usuario_corto[:1] }}</a>
+  </div>
+
+  <div class="e-stats">
+    <div class="e-stat pend"><b>{{ cont.pendiente }}</b><span>Pendientes</span></div>
+    <div class="e-stat arm"><b>{{ cont.armado }}</b><span>Armadas</span></div>
+    <div class="e-stat ruta"><b>{{ cont.en_ruta }}</b><span>En ruta</span></div>
+    <div class="e-stat ok"><b>{{ cont.entregadas_hoy }}</b><span>Entreg. hoy</span></div>
+  </div>
+
+  <form class="e-search" method="get" action="{{ url_for('entregas.lista') }}" role="search">
+    {{ ico('search', 20) }}
+    <input type="search" name="q" value="{{ buscar }}" placeholder="Cliente, N° orden o comuna" aria-label="Buscar orden" enterkeyhint="search">
+    <input type="hidden" name="tab" value="{{ pestana }}">
+  </form>
+
+  <nav class="e-tabs" aria-label="Filtrar órdenes">
+    {% for id, label in [('pend', 'Por entregar'), ('ok', 'Entregadas'), ('todas', 'Todas')] %}
+    <a href="{{ url_for('entregas.lista', tab=id, q=buscar or None) }}" {% if pestana == id %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+</header>
+
+<main class="e-main">
+  {% if pestana == 'pend' and cont.armado and not buscar %}
+  <form method="post" action="{{ url_for('entregas.salir_a_ruta') }}" data-confirm="¿Pasar las {{ cont.armado }} órdenes armadas a En ruta?">
+    <button type="submit" class="e-btn dashed">{{ ico('truck', 20) }} Salir a ruta con {{ 'la armada' if cont.armado == 1 else 'las ' ~ cont.armado ~ ' armadas' }}</button>
+  </form>
+  {% endif %}
+
+  {% for o in ordenes %}
+  <article class="e-card">
+    <a class="e-card-link" href="{{ url_for('entregas.orden', n_orden=o.n_orden) }}">
+      <div class="e-card-meta">
+        <span>N° {{ o.n_orden }} · {{ o.n_items }} producto{{ '' if o.n_items == 1 else 's' }}{% if o.transporte %} · {{ o.transporte }}{% endif %}</span>
+        <span class="e-badge {{ (o.estado or '')|replace(' ', '-') }}">{{ o.estado }}</span>
+      </div>
+      <span class="e-card-name">{{ o.cliente or 'Sin nombre' }}</span>
+      <span class="e-card-addr">{{ o.direccion or 'Sin dirección' }}{% if o.comuna and (o.comuna|lower) not in (o.direccion or '')|lower %} · <strong>{{ o.comuna }}</strong>{% endif %}</span>
+    </a>
+
+    {% if o.estado == 'Entregada' %}
+    <div class="e-strip">
+      <span>Entregada {{ o.fecha_estado.strftime('%d/%m %H:%M') if o.fecha_estado else '' }} · {% if o.n_fotos %}{{ o.n_fotos }} foto{{ '' if o.n_fotos == 1 else 's' }}{% else %}Sin foto{% endif %}</span>
+      <a href="{{ url_for('entregas.orden', n_orden=o.n_orden, abrir='fotos') }}">{{ 'Agregar foto' if not o.n_fotos else 'Ver' }}</a>
+    </div>
+    {% elif o.siguiente %}
+    <div class="e-actions">
+      <a class="e-icon-btn" href="{{ o.url_maps }}" target="_blank" rel="noopener" aria-label="Abrir en Maps">{{ ico('pin') }}</a>
+      <a class="e-icon-btn" {% if o.url_tel %}href="{{ o.url_tel }}"{% else %}aria-disabled="true"{% endif %} aria-label="Llamar al cliente">{{ ico('tel') }}</a>
+      <a class="e-icon-btn wa" {% if o.url_wa %}href="{{ o.url_wa }}" target="_blank" rel="noopener"{% else %}aria-disabled="true"{% endif %} aria-label="Escribir por WhatsApp">{{ ico('wa') }}</a>
+      {% if o.estado == 'En Ruta' %}
+      <a class="e-btn ok grow" href="{{ url_for('entregas.orden', n_orden=o.n_orden, abrir='entregar') }}">{{ ico('check', 20, 2.4) }} Entregar</a>
+      {% else %}
+      <form method="post" action="{{ url_for('entregas.cambiar_estado', n_orden=o.n_orden) }}" style="flex:1; display:flex">
+        <input type="hidden" name="estado" value="{{ o.siguiente[0] }}">
+        <input type="hidden" name="volver" value="lista">
+        <button type="submit" class="e-btn grow {{ 'ruta' if o.estado == 'Armado' else 'dark' }}">{{ ico('truck' if o.estado == 'Armado' else 'box', 20) }} {{ o.siguiente[1] }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </article>
+  {% else %}
+  <div class="e-empty">
+    {% if buscar %}No hay órdenes que coincidan con «{{ buscar }}».
+    {% elif pestana == 'ok' %}No hay entregas en los últimos 7 días.
+    {% else %}No hay órdenes por entregar. ¡Todo al día!{% endif %}
+  </div>
+  {% endfor %}
+</main>
+{% endblock %}

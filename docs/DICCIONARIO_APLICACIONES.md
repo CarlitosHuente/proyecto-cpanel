@@ -59,7 +59,7 @@
 
 - Login local: email + password (hash Werkzeug) en `usuarios_huente`.
 - Rutas: `/`, `/login`, `/logout` (`routes/auth_routes.py`).
-- Sesión: `usuario`, `rol`, `sucursal_id`; lifetime ~45 min.
+- Sesión: `usuario`, `rol`, `sucursal_id`; lifetime ~45 min sin uso. Excepción: rol `despacho` (repartidores) 12 h (`utils/sesion_roles.py`, `SESION_DESPACHO_HORAS`).
 - Rate-limit de fallos: `utils/login_rate_limit.py`.
 - Decoradores: `@login_requerido`, `@permiso_modulo` (`utils/auth.py`).
 - Bypass login **solo** con `ALLOW_DEV_LOGIN=1` en `.env` local (nunca por `Host`).
@@ -241,7 +241,7 @@ La casilla `IMAP_*` también alimenta el envío SMTP compartido si no hay `SMTP_
 
 **Permiso:** `despacho_web` (roles tipicos: superusuario, admin, logistica). **Base:** `/despacho-web`.
 
-**Objetivo:** cargar facturas PDF tienda web, validar split-screen, persistir órdenes MySQL para AppSheet (AppSheet solo visualiza).
+**Objetivo:** cargar facturas PDF tienda web, validar split-screen, persistir órdenes MySQL. El equipo de despacho actualiza estados desde **Entregas (celular)** (abajo); AppSheet queda opcional.
 
 ### Datos
 
@@ -278,6 +278,25 @@ Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).
 **Variables `.env`:** `ORS_API_KEY` (cuenta gratuita en openrouteservice.org), `ORS_ORIGEN_DESPACHO` (punto de salida; editable en la UI). Sin clave ORS: orden manual + enlaces Maps siguen funcionando.
 
 **Limitaciones:** Google Maps URL no reoptimiza; solo navega el orden entregado. Geocoding OSM puede fallar con direcciones vagas. Cuota free ORS ~500 optimizaciones/día.
+
+### Entregas (celular)
+
+**Para qué:** que el equipo de despacho cambie estados y registre entregas desde el celular, sin AppSheet. **Base:** `/entregas` (`entregas_bp`). **Permiso:** `despacho_web.entregas` (hijo de `despacho_web`: admin/logística también entran). **Rol de repartidor:** `despacho` — solo ve esta sección; página de inicio `entregas.lista`; sesión 12 h.
+
+| Pantalla | Ruta | Qué hace |
+|----------|------|----------|
+| Mis entregas | `GET /entregas/?tab=pend\|ok\|todas&q=` | Contadores (pendientes, armadas, en ruta, entregadas hoy), buscador, pestañas. *Por entregar* = Pendiente/Armado/En Ruta (orden: en ruta → armadas → pendientes, luego comuna). *Entregadas* = últimos 7 días. *Todas* = activas + cualquier cambio de los últimos 30 días. Botón principal por tarjeta según estado: Marcar armada → Salir a ruta → Entregar. |
+| Salir a ruta | `POST /entregas/salir-a-ruta` | Todas las `Armado` pasan a `En Ruta`. |
+| Detalle | `GET /entregas/<n>?abrir=entregar\|fotos` | Dirección, Cómo llegar / Llamar / WhatsApp, productos, obs., fotos, movimientos. Hojas: confirmar entrega (fotos + obs.), agregar fotos, cambiar estado (corregir errores), «No se entregó» (nota sin cambiar estado). |
+| Cambiar estado | `POST /entregas/<n>/estado` | `estado` ∈ Pendiente/Armado/En Ruta/Entregada (+ `obs`, `fotos[]`). Actualiza `Orden.estado`, `fecha_estado` y el estado de todas las líneas de `Detalle O.C`. Anulado no se toca desde aquí. |
+| Fotos | `POST /entregas/<n>/fotos`, `GET /entregas/<n>/foto/<id>` | Hasta 6 por envío; el navegador las achica a 1600 px JPEG antes de subir. Se sirven solo con permiso. |
+| Listo | `GET /entregas/<n>/listo` | Confirmación, quién y cuándo, agregar foto, aviso WhatsApp al cliente (mismo texto que la columna «Mensaje Whatsapp» de AppSheet). |
+
+**Datos:** `despacho_entrega_log` (se crea sola): `accion` = estado / foto / nota, estado anterior y nuevo, `foto_ruta`, `obs`, `usuario`, `creado_at`. Fotos en `uploads/despacho_web/entregas/<n_orden>/`. **No** usa `Orden.respaldo` (ahí está el PDF de la factura).
+
+**Archivos:** `routes/despacho_entregas_routes.py`, `utils/despacho_entregas.py`, `utils/sesion_roles.py`, `templates/entregas/*`, `static/css/entregas.css`, `static/js/entregas.js`.
+
+**Alta de un repartidor:** Config → Usuarios: crear usuario con rol `despacho`. Centro de Accesos: rol `despacho` → sección «Entregas (celular)» y página de inicio «Entregas (celular)» (si el rol no aparece en `data/roles_config.json`).
 
 ---
 

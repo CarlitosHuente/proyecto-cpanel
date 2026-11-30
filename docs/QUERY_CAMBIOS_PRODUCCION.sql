@@ -920,3 +920,23 @@ DELETE FROM ventas_comercial WHERE carga_id = 366 AND fecha = '2026-05-24';  -- 
 -- Rollback:
 -- INSERT INTO ventas_comercial SELECT * FROM respaldo_ventas_duplicadas_20261129;
 -- (luego Configuración → Ventas Comercial → Resumen de ventas → Reconstruir todo)
+
+
+-- [2026-11-30] [IA] [despacho_entrega_log]
+-- Motivo: Entregas (celular) — bitácora de cambios de estado, notas y fotos de entrega.
+-- La app la crea sola (CREATE TABLE IF NOT EXISTS en utils/despacho_entregas.py); bloque de referencia.
+-- Entorno probado: MariaDB 10.11 local con copia de la estructura de Orden / `Detalle O.C`.
+-- CREATE TABLE IF NOT EXISTS despacho_entrega_log (
+--     id INT AUTO_INCREMENT PRIMARY KEY,
+--     n_orden VARCHAR(64) NOT NULL,
+--     accion VARCHAR(20) NOT NULL,
+--     estado_anterior VARCHAR(40) NULL,
+--     estado_nuevo VARCHAR(40) NULL,
+--     foto_ruta VARCHAR(255) NULL,
+--     obs VARCHAR(500) NULL,
+--     usuario VARCHAR(190) NOT NULL,
+--     creado_at DATETIME NOT NULL,
+--     KEY idx_del_orden (n_orden, creado_at),
+--     KEY idx_del_fecha (creado_at)
+-- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Rollback: DROP TABLE IF EXISTS despacho_entrega_log;  (las fotos quedan en uploads/despacho_web/entregas/)

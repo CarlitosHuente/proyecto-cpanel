@@ -308,6 +308,11 @@
             <span class="texto-menu">DespachoWeb</span>
         </a>
         {% endif %}
+        {% if tiene_permiso(session.get('rol'), 'despacho_web.entregas') %}
+        <a href="{{ url_for('entregas.lista') }}">
+            <span class="texto-menu">Entregas (celular)</span>
+        </a>
+        {% endif %}
 
         {% if tiene_permiso(session.get('rol'), 'buk') %}
         <div class="dropdown">

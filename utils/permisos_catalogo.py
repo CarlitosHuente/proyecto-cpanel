@@ -76,7 +76,9 @@ CATALOGO: List[dict] = [
         "id": "despacho_web",
         "label": "DespachoWeb",
         "desc": "Carga PDF facturas tienda web y órdenes para despacho (AppSheet).",
-        "hijos": [],
+        "hijos": [
+            {"id": "despacho_web.entregas", "label": "Entregas (celular)", "desc": "Repartidores: cambiar estado, marcar entregada y subir fotos desde el celular."},
+        ],
     },
     {
         "id": "buk",
@@ -211,6 +213,7 @@ PAGINAS_INICIO: List[dict] = [
     {"endpoint": "sucursales.pizarra", "label": "Sucursales / Pedidos"},
     {"endpoint": "arqueo_caja.index", "label": "Arqueo de Caja"},
     {"endpoint": "despacho_web.index", "label": "DespachoWeb"},
+    {"endpoint": "entregas.lista", "label": "Entregas (celular)"},
     {"endpoint": "buk.asistencia", "label": "Buk — Asistencia / Marcajes"},
     {"endpoint": "buk.ausencias", "label": "Buk — Ausencias mensuales"},
     {"endpoint": "buk.calendario", "label": "Buk — Calendario mensual"},
@@ -242,6 +245,7 @@ DEFAULT_PAGINA_INICIO: Dict[str, str] = {
     "ventas": "ventas.ventas",
     "sucursales": "sucursales.pizarra",
     "logistica": "sucursales.pizarra",
+    "despacho": "entregas.lista",
     "invitado": "config.gestion_agricola",
     "default": "dashboard.dashboard",
 }

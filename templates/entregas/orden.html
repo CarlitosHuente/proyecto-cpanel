@@ -1,0 +1,174 @@
+{% extends "entregas/_base.html" %}
+{% from "entregas/_iconos.html" import ico %}
+{% block title %}Orden {{ o.n_orden }}{% endblock %}
+
+{% macro selector_fotos(principal=True) -%}
+<div class="e-pick">
+  <label class="main">{{ ico('cam', 26) }} Tomar foto
+    <input type="file" name="fotos" accept="image/*" capture="environment" data-fotos>
+  </label>
+  <label>{{ ico('img', 26) }} Elegir de galería
+    <input type="file" name="fotos" accept="image/*" multiple data-fotos>
+  </label>
+</div>
+<div class="e-preview" data-preview hidden></div>
+{%- endmacro %}
+
+{% block body %}
+{% set anulada = o.estado == 'Anulado' %}
+<header class="e-bar">
+  <a class="e-back" href="{{ url_for('entregas.lista') }}" aria-label="Volver a mis entregas">{{ ico('back', 24) }}</a>
+  <div class="e-bar-txt">
+    <small>Orden N° {{ o.n_orden }}{% if o.fecha_oc %} · {{ o.fecha_oc.strftime('%d/%m') if o.fecha_oc.strftime is defined else o.fecha_oc }}{% endif %}</small>
+    <strong>{{ o.cliente or 'Sin nombre' }}</strong>
+  </div>
+  <span class="e-badge {{ (o.estado or '')|replace(' ', '-') }}">{{ o.estado }}</span>
+</header>
+
+<main class="e-main">
+  <section class="e-sec">
+    <div class="e-addr">
+      <span style="color: var(--brand); flex: none; margin-top: 2px">{{ ico('pin') }}</span>
+      <div><b>{{ o.direccion or 'Sin dirección' }}</b>{% if o.comuna and (o.comuna|lower) not in (o.direccion or '')|lower %}<span>{{ o.comuna }}</span>{% endif %}</div>
+    </div>
+    <div class="e-tiles">
+      <a class="e-tile" href="{{ url_maps }}" target="_blank" rel="noopener">{{ ico('nav') }} Cómo llegar</a>
+      <a class="e-tile" {% if url_tel %}href="{{ url_tel }}"{% else %}aria-disabled="true"{% endif %}>{{ ico('tel') }} Llamar</a>
+      <a class="e-tile wa" {% if url_wa %}href="{{ url_wa }}" target="_blank" rel="noopener"{% else %}aria-disabled="true"{% endif %}>{{ ico('wa') }} WhatsApp</a>
+    </div>
+    <span class="e-sub">{{ o.celular or 'Sin celular' }}{% if o.transporte %} · Transporte: {{ o.transporte }}{% endif %}</span>
+  </section>
+
+  <section class="e-sec">
+    <h2>Productos ({{ detalle|length }})</h2>
+    {% for d in detalle %}
+    <div class="e-row"><span>{{ d.producto }}</span><strong>× {{ d.cantidad_txt }}</strong></div>
+    {% else %}
+    <span class="e-sub">Sin detalle.</span>
+    {% endfor %}
+  </section>
+
+  {% if o.obs %}
+  <section class="e-note">{{ ico('info', 20) }}<span>Obs.: {{ o.obs }}</span></section>
+  {% endif %}
+
+  {% if fotos %}
+  <section class="e-sec">
+    <h2>Fotos de respaldo ({{ fotos|length }})</h2>
+    <div class="e-thumbs">
+      {% for f in fotos %}
+      <a href="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" target="_blank" rel="noopener">
+        <img src="{{ url_for('entregas.ver_foto', n_orden=o.n_orden, foto_id=f.id) }}" alt="Foto {{ loop.index }} de la orden {{ o.n_orden }}" loading="lazy">
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if historial %}
+  <section class="e-sec">
+    <h2>Movimientos</h2>
+    <ul class="e-hist">
+      {% for h in historial[:8] %}
+      <li>{{ h.creado_at.strftime('%d/%m %H:%M') }} · <b>{{ h.quien }}</b>:
+        {% if h.accion == 'estado' %}{{ h.estado_anterior }} → <b>{{ h.estado_nuevo }}</b>{% else %}nota{% endif %}
+        {% if h.obs %}— {{ h.obs }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</main>
+
+<footer class="e-foot">
+  {% if anulada %}
+  <div class="e-err">Esta orden está anulada. Si hay un error, avisa a la oficina.</div>
+  {% elif o.estado == 'Entregada' %}
+  <button type="button" class="e-btn ok big" data-abrir="hoja-fotos">{{ ico('cam', 22) }} Agregar fotos</button>
+  <button type="button" class="e-btn line" data-abrir="hoja-estado">Cambiar estado</button>
+  {% else %}
+  <button type="button" class="e-btn ok big" data-abrir="hoja-entregar">{{ ico('check', 22, 2.4) }} Marcar como entregada</button>
+  <div class="e-links">
+    <button type="button" class="e-btn line" data-abrir="hoja-estado">Cambiar estado</button>
+    <button type="button" class="e-btn line" data-abrir="hoja-nota">No se entregó…</button>
+  </div>
+  {% endif %}
+</footer>
+
+{% if not anulada %}
+<dialog class="e-sheet" id="hoja-entregar" aria-labelledby="t-entregar" {% if abrir == 'entregar' and o.estado != 'Entregada' %}data-auto-abrir{% endif %}>
+  <form method="post" action="{{ url_for('entregas.cambiar_estado', n_orden=o.n_orden) }}" enctype="multipart/form-data" data-envio>
+    <div class="e-grab"></div>
+    <div>
+      <h3 id="t-entregar">Confirmar entrega</h3>
+      <div class="e-sub">N° {{ o.n_orden }} · {{ o.cliente }}{% if o.comuna %} · {{ o.comuna }}{% endif %}</div>
+    </div>
+    <input type="hidden" name="estado" value="Entregada">
+    <div style="display:flex; flex-direction:column; gap:10px">
+      <div class="e-lbl">Foto de respaldo <small>Opcional · puedes subir varias</small></div>
+      {{ selector_fotos() }}
+    </div>
+    <label style="display:flex; flex-direction:column; gap:8px">
+      <span class="e-lbl">Observación <small>(opcional)</small></span>
+      <textarea name="obs" rows="2" maxlength="500" placeholder="Ej.: recibió conserje, dejado en portería…"></textarea>
+    </label>
+    <div class="e-err" data-error hidden></div>
+    <div style="display:flex; flex-direction:column; gap:8px">
+      <button type="submit" class="e-btn ok big">{{ ico('check', 22, 2.4) }} Confirmar entrega</button>
+      <button type="button" class="e-btn ghost" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="e-sheet" id="hoja-fotos" aria-labelledby="t-fotos" {% if abrir == 'fotos' %}data-auto-abrir{% endif %}>
+  <form method="post" action="{{ url_for('entregas.subir_fotos', n_orden=o.n_orden) }}" enctype="multipart/form-data" data-envio data-requiere-foto>
+    <div class="e-grab"></div>
+    <div>
+      <h3 id="t-fotos">Agregar fotos</h3>
+      <div class="e-sub">N° {{ o.n_orden }} · {{ o.cliente }}</div>
+    </div>
+    {{ selector_fotos() }}
+    <div class="e-err" data-error hidden></div>
+    <div style="display:flex; flex-direction:column; gap:8px">
+      <button type="submit" class="e-btn ok big">Guardar fotos</button>
+      <button type="button" class="e-btn ghost" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="e-sheet" id="hoja-estado" aria-labelledby="t-estado">
+  <form method="post" action="{{ url_for('entregas.cambiar_estado', n_orden=o.n_orden) }}" data-envio>
+    <div class="e-grab"></div>
+    <div>
+      <h3 id="t-estado">Cambiar estado</h3>
+      <div class="e-sub">Úsalo también para corregir un error.</div>
+    </div>
+    <div class="e-radios">
+      {% for e in estados %}
+      <label><input type="radio" name="estado" value="{{ e }}" {% if e == o.estado %}checked{% endif %} required> {{ e }}</label>
+      {% endfor %}
+    </div>
+    <div class="e-err" data-error hidden></div>
+    <div style="display:flex; flex-direction:column; gap:8px">
+      <button type="submit" class="e-btn dark big">Guardar</button>
+      <button type="button" class="e-btn ghost" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="e-sheet" id="hoja-nota" aria-labelledby="t-nota">
+  <form method="post" action="{{ url_for('entregas.nota', n_orden=o.n_orden) }}" data-envio>
+    <div class="e-grab"></div>
+    <div>
+      <h3 id="t-nota">No se pudo entregar</h3>
+      <div class="e-sub">Queda anotado en la orden; el estado no cambia.</div>
+    </div>
+    <textarea name="obs" rows="3" maxlength="500" required placeholder="Ej.: no había nadie, dirección incorrecta, reagendar…"></textarea>
+    <div class="e-err" data-error hidden></div>
+    <div style="display:flex; flex-direction:column; gap:8px">
+      <button type="submit" class="e-btn dark big">Guardar nota</button>
+      <button type="button" class="e-btn ghost" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
