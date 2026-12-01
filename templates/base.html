@@ -308,7 +308,19 @@
             <span class="texto-menu">DespachoWeb</span>
         </a>
         {% endif %}
-        {% if tiene_permiso(session.get('rol'), 'locales.temperatura') or tiene_permiso(session.get('rol'), 'locales.config') %}
+        {% if tiene_permiso(session.get('rol'), 'locales.config') %}
+        <div class="dropdown">
+            <a class="dropdown-toggle d-block px-3 py-2 text-white" href="#" role="button" id="localesDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                <span class="texto-menu">Huente Locales</span>
+            </a>
+            <ul class="dropdown-menu bg-dark border-0" aria-labelledby="localesDropdown">
+                <li><a class="dropdown-item text-white" href="{{ url_for('locales.admin') }}">Administración</a></li>
+                <li><a class="dropdown-item text-white" href="{{ url_for('locales.admin_personas') }}">Personal y responsables</a></li>
+                <li><a class="dropdown-item text-white" href="{{ url_for('locales.admin_equipos') }}">Equipos y rangos</a></li>
+                <li><a class="dropdown-item text-white" href="{{ url_for('locales.menu') }}">App de locales (celular)</a></li>
+            </ul>
+        </div>
+        {% elif tiene_permiso(session.get('rol'), 'locales.temperatura') or tiene_permiso(session.get('rol'), 'locales.cocina') %}
         <a href="{{ url_for('locales.menu') }}">
             <span class="texto-menu">Huente Locales</span>
         </a>

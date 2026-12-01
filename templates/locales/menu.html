@@ -54,6 +54,7 @@
   </section>
   {% endfor %}
   {% if puede_config %}
+  <a class="e-btn dark" href="{{ url_for('locales.admin') }}">Administración (panel, personal, equipos)</a>
   <div class="e-links">
     <a class="e-btn line" href="{{ url_for('locales.configuracion') }}">Configuración</a>
     <a class="e-btn line" href="{{ url_for('locales.registros') }}">Corregir registros</a>

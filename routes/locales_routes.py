@@ -689,3 +689,5 @@ def personal_excluir(registro_id):
         conn.close()
     flash("Registro excluido de los informes." if excluir_ else "Registro restaurado.", "success")
     return redirect(url_for("locales.personal") + f"#p{registro_id}")
+
+from routes import locales_admin_routes  # noqa: E402,F401  (registra /locales/admin en este blueprint)

@@ -1,0 +1,56 @@
+{% extends "locales/admin/_layout.html" %}
+{% block titulo %}Panel del día · {{ hoy.strftime('%d/%m/%Y') }}{% endblock %}
+{% block admin %}
+<div class="la-card p-3 mb-3">
+  <div class="table-responsive">
+  <table class="table table-dark la-table mb-0">
+    <thead><tr class="la-muted">
+      <th>Sucursal</th>
+      {% for tid, label, _, _ in turnos %}<th class="text-center">Temp. {{ label|lower }}</th>{% endfor %}
+      <th class="text-center">Temp. 7 días</th><th class="text-center">Personal hoy</th>
+      <th class="text-center">Cambio de turno</th><th class="text-center">Último cambio aceite</th><th class="text-center">Recepciones 7 días</th>
+    </tr></thead>
+    <tbody>
+    {% for f in filas %}
+      <tr>
+        <td><b>{{ f.nombre }}</b><br><a class="la-muted" href="{{ url_for('locales.menu', sucursal_id=f.sucursal_id) }}">abrir en la app</a></td>
+        {% for tid, _, _, _ in turnos %}{% set a = f.temp[tid] %}
+        <td class="text-center">
+          {% if a.completo %}<span class="la-chip la-ok">{{ a.hechos }}/{{ a.total }}</span>
+          {% elif a.hechos %}<span class="la-chip la-arm">{{ a.hechos }}/{{ a.total }}</span>
+          {% elif tid == turno or loop.index0 < (turnos|map(attribute=0)|list).index(turno) %}<span class="la-chip la-mal">0/{{ a.total }}</span>
+          {% else %}<span class="la-chip la-gris">—</span>{% endif %}
+          {% if a.fuera %}<div class="la-muted text-danger">{{ a.fuera }} fuera de rango</div>{% endif %}
+        </td>{% endfor %}
+        <td class="text-center">{% if f.temp7 is none %}—{% else %}<span class="la-chip {{ 'la-ok' if f.temp7 >= 90 else ('la-arm' if f.temp7 >= 60 else 'la-mal') }}">{{ f.temp7 }}%</span>{% endif %}</td>
+        <td class="text-center">
+          <span class="la-chip {{ 'la-ok' if f.personal_total and f.personal_hoy >= f.personal_total else ('la-arm' if f.personal_hoy else 'la-mal') }}">{{ f.personal_hoy }}/{{ f.personal_total }}</span>
+          {% if f.personal_nc %}<div class="la-muted text-danger">{{ f.personal_nc }} no cumple</div>{% endif %}
+        </td>
+        <td class="text-center">{% if f.turno_hoy %}<span class="la-chip la-ok">hoy {{ f.turno_ultimo.strftime('%H:%M') }}</span>{% elif f.turno_ultimo %}<span class="la-chip la-arm">{{ f.turno_ultimo.strftime('%d/%m') }}</span>{% else %}<span class="la-chip la-gris">nunca</span>{% endif %}</td>
+        <td class="text-center">{% if f.aceite_dias is none %}<span class="la-chip la-gris">sin registro</span>{% else %}<span class="la-chip {{ 'la-ok' if f.aceite_dias < 7 else ('la-arm' if f.aceite_dias < 14 else 'la-mal') }}">hace {{ f.aceite_dias }} d</span>{% endif %}</td>
+        <td class="text-center">{{ f.recep7 }}{% if f.recep7_rech %} <span class="la-chip la-mal">{{ f.recep7_rech }} rech.</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<div class="row g-3">
+  <div class="col-md-6"><div class="la-card p-3 h-100">
+    <div class="la-muted">Fotos de los locales en Drive</div>
+    <div class="d-flex gap-4 mt-2">
+      <div><div class="la-kpi">{{ fotos.get('ok', 0) }}</div><div class="la-muted">copiadas</div></div>
+      <div><div class="la-kpi">{{ fotos.get('pendiente', 0) + fotos.get('subiendo', 0) }}</div><div class="la-muted">pendientes</div></div>
+      <div><div class="la-kpi {{ 'text-danger' if fotos.get('error') }}">{{ fotos.get('error', 0) }}</div><div class="la-muted">con error</div></div>
+    </div>
+    <form method="post" action="{{ url_for('locales.admin_fotos') }}" class="mt-2"><button class="btn btn-sm btn-outline-light">Copiar pendientes ahora</button></form>
+  </div></div>
+  <div class="col-md-6"><div class="la-card p-3 h-100">
+    <div class="la-muted">AppSheet</div>
+    <p class="mb-2 small">Mientras los locales sigan usando AppSheet, sus registros se copian solos cada 20 minutos.</p>
+    <form method="post" action="{{ url_for('locales.sincronizar') }}"><button class="btn btn-sm btn-outline-light">Traer registros de AppSheet ahora</button></form>
+  </div></div>
+</div>
+<p class="la-muted mt-3">Colores: verde completo · amarillo parcial · rojo falta (turnos ya pasados o en curso). Temperatura 7 días = % de lecturas esperadas que están registradas.</p>
+{% endblock %}

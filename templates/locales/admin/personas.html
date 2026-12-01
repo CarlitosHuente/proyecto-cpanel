@@ -1,0 +1,127 @@
+{% extends "locales/admin/_layout.html" %}
+{% block titulo %}Personal y responsables{% endblock %}
+{% block admin %}
+<div class="la-card p-3 mb-3">
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end">
+    <div><label class="la-muted d-block">Sucursal</label>
+      <select name="sucursal" class="form-select form-select-sm bg-dark text-white" onchange="this.form.submit()">
+        <option value="">Todas</option>
+        {% for s in sucursales %}<option value="{{ s.sucursal_id }}" {{ 'selected' if s.sucursal_id == suc_sel }}>{{ s.nombre_sucursal }}</option>{% endfor %}
+      </select></div>
+    <div class="flex-grow-1"><label class="la-muted d-block">Buscar</label>
+      <input type="search" class="form-control form-control-sm bg-dark text-white" placeholder="Nombre…" data-buscar></div>
+  </form>
+</div>
+
+<div class="la-card p-3 mb-3">
+  <h5 class="mb-2">Agregar persona</h5>
+  <form method="post" class="row g-2 align-items-end">
+    <input type="hidden" name="accion" value="guardar"><input type="hidden" name="filtro" value="{{ suc_sel or '' }}"><input type="hidden" name="activo" value="1">
+    <div class="col-md-4"><input name="nombre" class="form-control bg-dark text-white" placeholder="Nombre y apellido" required maxlength="120"></div>
+    <div class="col-md-3"><select name="sucursal_id" class="form-select bg-dark text-white" required>
+      <option value="">Sucursal…</option>
+      {% for s in sucursales %}<option value="{{ s.sucursal_id }}" {{ 'selected' if s.sucursal_id == suc_sel }}>{{ s.nombre_sucursal }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3 d-flex gap-3">
+      <label class="form-check"><input class="form-check-input" type="checkbox" name="personal" value="1" checked> Personal</label>
+      <label class="form-check"><input class="form-check-input" type="checkbox" name="responsable" value="1"> Responsable</label>
+    </div>
+    <div class="col-md-2"><button class="btn btn-success w-100"><i class="bi bi-plus-lg"></i> Agregar</button></div>
+  </form>
+  <div class="la-muted mt-2"><b>Personal</b>: aparece en el control de higiene. <b>Responsable</b>: firma los registros (temperaturas, aceite, recepción, turno, personal).</div>
+</div>
+
+<div class="la-card p-3 mb-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="m-0">Listas ({{ personas|length }})</h5>
+    <span class="la-muted">Uso = evaluaciones de higiene / registros firmados en los últimos {{ dias }} días</span>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-dark la-table" data-tabla>
+    <thead><tr class="la-muted"><th style="min-width:220px">Nombre</th><th>Sucursal</th><th class="text-center">Personal</th><th class="text-center">Responsable</th><th class="text-center">Activo</th><th>Uso</th><th class="text-end">Acciones</th></tr></thead>
+    <tbody>
+    {% for p in personas %}{% set f = 'p' ~ loop.index %}
+      <tr class="{{ 'la-inactivo' if not p.activo }}" data-fila data-nombre="{{ p.nombre|lower }}">
+        <td>
+          <input form="{{ f }}" name="nombre" value="{{ p.nombre }}" class="form-control form-control-sm" maxlength="120" required data-orig="{{ p.nombre }}">
+          <label class="la-muted small mt-1" hidden data-hist><input form="{{ f }}" type="checkbox" name="historial" value="1" checked> corregir también el nombre en el historial</label>
+        </td>
+        <td><select form="{{ f }}" name="sucursal_id" class="form-select form-select-sm">
+          {% for s in sucursales %}<option value="{{ s.sucursal_id }}" {{ 'selected' if s.sucursal_id == p.sucursal_id }}>{{ s.nombre_sucursal }}</option>{% endfor %}
+        </select></td>
+        <td class="text-center"><input form="{{ f }}" class="form-check-input" type="checkbox" name="personal" value="1" {{ 'checked' if p.personal }}></td>
+        <td class="text-center"><input form="{{ f }}" class="form-check-input" type="checkbox" name="responsable" value="1" {{ 'checked' if p.responsable }}></td>
+        <td class="text-center"><input form="{{ f }}" class="form-check-input" type="checkbox" name="activo" value="1" {{ 'checked' if p.activo }}></td>
+        <td class="small">{{ p.evaluaciones }} / {{ p.firmas }}{% if p.ultima %}<br><span class="la-muted">última {{ p.ultima.strftime('%d/%m') }}</span>{% endif %}</td>
+        <td class="text-end text-nowrap">
+          <form id="{{ f }}" method="post" class="d-inline">
+            <input type="hidden" name="accion" value="guardar"><input type="hidden" name="filtro" value="{{ suc_sel or '' }}">
+            <input type="hidden" name="orig_sucursal" value="{{ p.sucursal_id }}"><input type="hidden" name="orig_nombre" value="{{ p.nombre }}">
+            <button class="btn btn-sm btn-outline-light" title="Guardar cambios"><i class="bi bi-check-lg"></i> Guardar</button>
+          </form>
+          <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar a «{{ p.nombre }}» de las listas de {{ nombres_suc.get(p.sucursal_id) }}? Su historial se conserva.')">
+            <input type="hidden" name="accion" value="eliminar"><input type="hidden" name="filtro" value="{{ suc_sel or '' }}">
+            <input type="hidden" name="sucursal_id" value="{{ p.sucursal_id }}"><input type="hidden" name="orig_nombre" value="{{ p.nombre }}">
+            <button class="btn btn-sm btn-outline-danger" title="Eliminar"><i class="bi bi-trash"></i></button>
+          </form>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="7" class="la-muted">No hay personas en esta sucursal.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="la-muted">Renombrar a un nombre que ya existe en la misma sucursal une a las dos personas. Eliminar las saca de las listas, pero sus registros antiguos se mantienen en los informes.</div>
+</div>
+
+{% if sueltos %}
+<div class="la-card p-3">
+  <h5 class="mb-1">Nombres del historial sin ficha ({{ sueltos|length }})</h5>
+  <div class="la-muted mb-2">Aparecen en registros de los últimos {{ dias }} días pero no están en ninguna lista (suelen venir de AppSheet escritos distinto). Unifícalos con la persona correcta o agrégalos.</div>
+  <div class="table-responsive">
+  <table class="table table-dark la-table" data-tabla>
+    <thead><tr class="la-muted"><th>Nombre</th><th>Sucursal</th><th>Usos</th><th>Última vez</th><th>Acción</th></tr></thead>
+    <tbody>
+    {% for u in sueltos %}
+      <tr data-fila data-nombre="{{ u.nombre|lower }}">
+        <td>{{ u.nombre }}</td><td>{{ nombres_suc.get(u.sucursal_id, u.sucursal_id) }}</td><td>{{ u.usos }}</td>
+        <td>{{ u.ultima.strftime('%d/%m/%Y') if u.ultima }}</td>
+        <td>
+          <form method="post" class="d-flex gap-2" onsubmit="return this.nuevo.value !== ''">
+            <input type="hidden" name="accion" value="unificar"><input type="hidden" name="filtro" value="{{ suc_sel or '' }}">
+            <input type="hidden" name="sucursal_id" value="{{ u.sucursal_id }}"><input type="hidden" name="orig_nombre" value="{{ u.nombre }}">
+            <select name="nuevo" class="form-select form-select-sm" style="max-width:240px">
+              <option value="">Elegir…</option>
+              <option value="__nuevo__">➕ Agregar como persona nueva</option>
+              <optgroup label="Unificar con…">
+              {% for n in por_suc.get(u.sucursal_id, [])|sort %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+              </optgroup>
+            </select>
+            <button class="btn btn-sm btn-outline-light">Aplicar</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+<script>
+(function () {
+  var q = document.querySelector("[data-buscar]");
+  if (q) q.addEventListener("input", function () {
+    var t = q.value.trim().toLowerCase();
+    document.querySelectorAll("[data-fila]").forEach(function (f) { f.hidden = t && f.getAttribute("data-nombre").indexOf(t) < 0; });
+  });
+  document.querySelectorAll("[data-orig]").forEach(function (inp) {
+    inp.addEventListener("input", function () {
+      var cambio = inp.value.trim() !== inp.getAttribute("data-orig");
+      inp.parentNode.querySelector("[data-hist]").hidden = !cambio;
+    });
+  });
+  document.querySelectorAll("[data-tabla] [data-fila]").forEach(function (tr) {
+    tr.addEventListener("change", function () { tr.classList.add("la-dirty"); });
+  });
+})();
+</script>
+{% endblock %}

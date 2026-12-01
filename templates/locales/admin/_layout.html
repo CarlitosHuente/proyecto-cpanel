@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Administración Locales{% endblock %}
+{% block content %}
+<style>
+  .la-wrap { max-width: 1280px; }
+  .la-nav .nav-link { color: #cfd4da; border-radius: 10px; }
+  .la-nav .nav-link.active { background: #C40000; color: #fff; }
+  .la-card { background: #1f2328; border: 1px solid #343a40; border-radius: 14px; }
+  .la-kpi { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
+  .la-muted { color: #9aa0a6; font-size: .85rem; }
+  .la-table { --bs-table-bg: #1f2328; }
+  .la-table td, .la-table th { vertical-align: middle; }
+  .la-table input.form-control, .la-table select.form-select { background: #15181b; color: #fff; border-color: #3b4148; }
+  .la-chip { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: .8rem; font-weight: 700; }
+  .la-ok { background: #173d25; color: #7ee2a0; } .la-mal { background: #4a1a1a; color: #ff9b9b; }
+  .la-arm { background: #4a3a12; color: #ffd27a; } .la-gris { background: #2b3036; color: #c2c7cc; }
+  tr.la-inactivo td { opacity: .55; }
+  .la-dirty { box-shadow: inset 3px 0 0 #ffc107; }
+</style>
+<div class="container-fluid la-wrap mt-3 mb-5 text-white">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+      <div class="la-muted text-uppercase" style="letter-spacing:.08em">Huente Locales</div>
+      <h2 class="m-0">{% block titulo %}Administración{% endblock %}</h2>
+    </div>
+    <a class="btn btn-outline-light btn-sm" href="{{ url_for('locales.menu') }}"><i class="bi bi-phone"></i> Ver app de locales</a>
+  </div>
+  <ul class="nav nav-pills la-nav gap-1 mb-3 flex-wrap">
+    <li class="nav-item"><a class="nav-link {{ 'active' if seccion == 'panel' }}" href="{{ url_for('locales.admin') }}"><i class="bi bi-speedometer2"></i> Panel del día</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if seccion == 'personas' }}" href="{{ url_for('locales.admin_personas') }}"><i class="bi bi-people"></i> Personal y responsables</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if seccion == 'equipos' }}" href="{{ url_for('locales.admin_equipos') }}"><i class="bi bi-thermometer-half"></i> Equipos y rangos</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('locales.registros') }}"><i class="bi bi-pencil-square"></i> Corregir temperaturas</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('locales.faltantes') }}"><i class="bi bi-file-earmark-excel"></i> Faltantes y carga</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('seremi.temperatura_equipos') }}"><i class="bi bi-clipboard2-check"></i> Informes SEREMI</a></li>
+  </ul>
+  {% with mensajes = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in mensajes %}<div class="alert alert-{{ 'danger' if cat == 'danger' else ('warning' if cat == 'warning' else ('info' if cat == 'info' else 'success')) }} py-2">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block admin %}{% endblock %}
+</div>
+{% endblock %}
