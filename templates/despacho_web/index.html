@@ -6,7 +6,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
             <h2 class="text-white mb-1"><i class="bi bi-truck text-danger me-2"></i>DespachoWeb</h2>
-            <p class="text-muted mb-0">Carga facturas PDF de la tienda web. AppSheet solo visualiza; la carga es desde aquí.</p>
+            <p class="text-muted mb-0">Importa los pedidos de la tienda web (o carga facturas PDF). AppSheet solo visualiza; la carga es desde aquí.</p>
         </div>
         <a href="{{ url_for('despacho_web.productos') }}" class="btn btn-outline-light btn-sm">
             <i class="bi bi-box-seam me-1"></i> Catálogo productos
@@ -23,6 +23,59 @@
         <a href="{{ url_for('entregas.lista') }}" class="btn btn-outline-success btn-sm">
             <i class="bi bi-phone me-1"></i> Entregas (celular)
         </a>
+    </div>
+
+    <div class="card bg-dark border-success mb-3">
+        <div class="card-header border-success text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><i class="bi bi-cloud-download text-success me-2"></i>Importar desde la tienda web</span>
+            <small class="text-muted">Trae los pedidos pagados de huentelauquen.cl que falten. Sin PDF.</small>
+        </div>
+        <div class="card-body">
+            {% if woo_configurado %}
+            <form action="{{ url_for('despacho_web.importar_tienda') }}" method="post" id="formImportarTienda" class="row g-2 align-items-end">
+                <div class="col-sm-auto">
+                    <label class="form-label text-white-50 small mb-1" for="inpWooDesde">Pedidos desde</label>
+                    <input type="date" class="form-control bg-black text-white border-secondary" name="desde" id="inpWooDesde" value="{{ woo_desde_default }}" required>
+                </div>
+                <div class="col-sm-auto">
+                    <button type="submit" class="btn btn-success w-100" id="btnImportarTienda">
+                        <i class="bi bi-arrow-repeat me-2"></i>Importar pedidos web
+                    </button>
+                </div>
+                <div class="col-12 col-lg">
+                    <small class="text-muted">Solo pedidos pagados; los cancelados o fallidos no se traen. Los que ya están cargados se saltan, así que se puede pulsar las veces que quiera.</small>
+                </div>
+            </form>
+            {% else %}
+            <p class="text-warning small mb-0">Falta configurar la clave de la tienda en el servidor (<code>WOO_CONSUMER_KEY</code> y <code>WOO_CONSUMER_SECRET</code>).</p>
+            {% endif %}
+
+            {% if woo_resultado %}
+            <hr class="border-secondary">
+            <p class="small text-white-50 mb-2">
+                Revisión de las {{ woo_resultado.hora }} · desde {{ woo_resultado.desde }}:
+                {{ woo_resultado.revisados }} pedidos pagados en la tienda,
+                <strong class="text-success">{{ woo_resultado.importadas_total }} importados</strong>,
+                {{ woo_resultado.existentes }} ya estaban cargados{% if woo_resultado.errores_total %},
+                <strong class="text-warning">{{ woo_resultado.errores_total }} con problemas</strong>{% endif %}.
+            </p>
+            {% if woo_resultado.importadas %}
+            <ul class="small text-white mb-2">
+                {% for o in woo_resultado.importadas %}
+                <li><a class="link-light" href="{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}">#{{ o.n_orden }}</a> {{ o.cliente }} — {{ o.comuna }} <span class="text-muted">({{ o.estado }})</span></li>
+                {% endfor %}
+                {% if woo_resultado.importadas_total > woo_resultado.importadas|length %}<li class="text-muted">y {{ woo_resultado.importadas_total - woo_resultado.importadas|length }} más…</li>{% endif %}
+            </ul>
+            {% endif %}
+            {% if woo_resultado.errores %}
+            <ul class="small text-warning mb-0">
+                {% for e in woo_resultado.errores %}
+                <li>#{{ e[0] }}: {{ e[1] }} — cárguelo con PDF o corríjalo en la tienda.</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% endif %}
+        </div>
     </div>
 
     <div class="row g-3 mb-4">
@@ -164,6 +217,12 @@
     try { const g = JSON.parse(localStorage.getItem('dw_orden') || 'null'); if (g) ordenar(g[0], g[1]); } catch (e) {}
 })();
 
+const formTienda = document.getElementById('formImportarTienda');
+if (formTienda) formTienda.addEventListener('submit', function() {
+    const btn = document.getElementById('btnImportarTienda');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Consultando tienda…';
+});
 document.getElementById('formUploadDw').addEventListener('submit', function() {
     const btn = document.getElementById('btnProcesar');
     btn.disabled = true;

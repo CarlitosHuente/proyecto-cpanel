@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import (
     Blueprint,
@@ -52,7 +52,8 @@ from utils.despacho_web_maps import (
     url_buscar_direccion,
     url_google_abrir_kml,
 )
-from utils.env_config import ors_settings
+from utils.env_config import ors_settings, woo_settings
+from utils.despacho_web_woo import WooError, WooNoConfigurado, importar_pedidos
 from utils.despacho_web_pdf_parser import parse_factura_pdf_bytes
 from utils.despacho_web_pdf_split import dividir_pdf_por_paginas
 from utils.despacho_web_service import (
@@ -134,7 +135,55 @@ def index():
         total_inbox=total_inbox,
         max_pdfs=MAX_PDFS,
         max_paginas_masivo=MAX_PAGINAS_MASIVO,
+        woo_configurado=woo_settings()["configurado"],
+        woo_desde_default=(datetime.now().date() - timedelta(days=7)).isoformat(),
+        woo_resultado=session.pop("despacho_web_woo_resultado", None),
     )
+
+
+@despacho_web_bp.route("/importar-tienda", methods=["POST"])
+@login_requerido
+@permiso_modulo("despacho_web")
+def importar_tienda():
+    """Trae pedidos pagados de WooCommerce que aún no están cargados (bajo demanda)."""
+    try:
+        desde = datetime.strptime(request.form.get("desde", ""), "%Y-%m-%d").date()
+    except ValueError:
+        desde = datetime.now().date() - timedelta(days=7)
+    hoy = datetime.now().date()
+    if desde > hoy:
+        desde = hoy
+    if (hoy - desde).days > 120:
+        flash("Use una fecha de los últimos 120 días.", "warning")
+        return redirect(url_for("despacho_web.index"))
+
+    conn = get_db_connection()
+    try:
+        res = importar_pedidos(conn, desde, session.get("usuario", "desconocido"))
+    except WooNoConfigurado as e:
+        flash(str(e), "danger")
+        return redirect(url_for("despacho_web.index"))
+    except WooError as e:
+        flash(str(e), "danger")
+        return redirect(url_for("despacho_web.index"))
+    finally:
+        conn.close()
+
+    res["desde"] = desde.strftime("%d-%m-%Y")
+    n = len(res["importadas"])
+    res["errores_total"] = len(res["errores"])
+    res["importadas_total"] = n
+    # Cookie de sesión acotada: solo los primeros 25 de cada lista.
+    res["importadas"] = res["importadas"][:25]
+    res["errores"] = [list(x) for x in res["errores"][:25]]
+    session["despacho_web_woo_resultado"] = res
+    if n:
+        flash(f"Se importaron {n} pedido(s) de la tienda.", "success")
+    elif not res["errores"]:
+        flash("No hay pedidos nuevos: todo lo pagado ya está cargado.", "info")
+    if res["errores_total"]:
+        flash(f"{res['errores_total']} pedido(s) no se pudieron importar; revíselos abajo.", "warning")
+    return redirect(url_for("despacho_web.index"))
 
 
 @despacho_web_bp.route("/productos")

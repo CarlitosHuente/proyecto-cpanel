@@ -263,7 +263,7 @@ La casilla `IMAP_*` también alimenta el envío SMTP compartido si no hay `SMTP_
 
 **Permiso:** `despacho_web` (roles tipicos: superusuario, admin, logistica). **Base:** `/despacho-web`.
 
-**Objetivo:** cargar facturas PDF tienda web, validar split-screen, persistir órdenes MySQL. El equipo de despacho actualiza estados desde **Entregas (celular)** (abajo); AppSheet queda opcional.
+**Objetivo:** traer los pedidos de la tienda web (importación directa desde WooCommerce o facturas PDF), persistir órdenes MySQL. El equipo de despacho actualiza estados desde **Entregas (celular)** (abajo); AppSheet queda opcional.
 
 ### Datos
 
@@ -277,6 +277,7 @@ La casilla `IMAP_*` también alimenta el envío SMTP compartido si no hay `SMTP_
 
 | Modo | Entrada | Flujo |
 |------|---------|--------|
+| **Tienda web (recomendado)** | Botón «Importar pedidos web» + fecha desde | Lee pedidos pagados por la API WooCommerce y guarda los que falten (ver abajo) |
 | Unitario | 1–5 PDFs | Validación split-screen |
 | Masivo | 1 PDF multipágina (máx. 100) | Resumen lote → validar una a una |
 | Ruta Maps | Pedidos Pendiente/Armado/En Ruta | Optimizar (OpenRouteService) → abrir Google Maps |
@@ -285,6 +286,21 @@ Estados: Pendiente, Retiro Costanera, Armado, En Ruta, Entregada, Anulado.
 Celular normalizado `+569…`. Impresión operacional: `…/ordenes/<n>/imprimir` (no DTE SII).  
 Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).  
 **Archivos:** `routes/despacho_web_routes.py`, `utils/despacho_web_*.py`, `templates/despacho_web/*`, `static/js/despacho_web_validar.js`, `static/js/despacho_web_ruta.js`.
+
+### Importar desde la tienda web (WooCommerce)
+
+**Acción:** `POST /despacho-web/importar-tienda` (campo `desde`, máx. 120 días atrás; por defecto últimos 7 días). Bajo demanda, sin cron.
+
+- Lee `GET /wp-json/wc/v3/orders` de huentelauquen.cl con estados `completed` y `processing` (pagados). Cancelados/fallidos no se traen.
+- Salta los `n_orden` que ya existen: se puede pulsar varias veces sin duplicar.
+- Mapeo: `n_orden` = n.º de pedido; cliente = nombre de envío (si la compra la hizo otra persona va en `obs` como «Compra: …»); comuna = código `CL_xxx` de la «Región» de la tienda traducido con `/data/countries/cl` (respaldo fijo en `utils/despacho_web_woo.py`); dirección = `address_1, comuna`; `address_2` y nota del cliente a `obs`; celular = teléfono de facturación.
+- Líneas con **IVA incluido** (`total + total_tax`, igual que la factura PDF) y línea «Envío» si el despacho tiene costo.
+- Estado inicial «Retiro Costanera» si el método es retiro (`local_pickup`), si no «Pendiente». `creado_por` = `<usuario> (tienda web)`; `respaldo` vacío (no se guarda PDF).
+- Pedidos con celular inválido u otro problema se listan en pantalla para cargarlos con PDF o corregirlos.
+- **Imprimir sin almacenar PDF:** `…/ordenes/<n>/imprimir` arma el comprobante desde la base (botón 🖨).
+
+**Variables:** `WOO_URL` (default `https://huentelauquen.cl`), `WOO_CONSUMER_KEY`, `WOO_CONSUMER_SECRET` — clave REST API con permiso **Lectura** (WooCommerce → Ajustes → Avanzado → REST API). En producción van en Application Environment de cPanel.  
+**Archivo:** `utils/despacho_web_woo.py`.
 
 ### Armar ruta (Maps + ORS)
 

@@ -8,6 +8,12 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-01 — DespachoWeb: importar pedidos directo desde la tienda web
+
+- Botón «Importar pedidos web» en `/despacho-web`: trae por API WooCommerce (clave de solo lectura) los pedidos pagados desde una fecha y guarda los que falten. Ya no hace falta bajar ni subir PDF; la carga por PDF sigue disponible.
+- Revisión previa (25-11 al 01-12): de 163 pedidos pagados faltaban 4 en despacho (8761, 8897, 8950, 8979).
+- Nuevas variables `WOO_URL`, `WOO_CONSUMER_KEY`, `WOO_CONSUMER_SECRET`. Sin SQL.
+
 ## 2026-11-30 — Huente Locales: menú y temperaturas en la web
 
 - Nueva app `/locales` con menú de íconos (como AppSheet). Primer módulo: Temperaturas (equipos + productos) por turno, con rangos por equipo, acción correctiva obligatoria fuera de rango y responsables por sucursal.

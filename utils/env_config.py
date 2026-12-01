@@ -147,6 +147,20 @@ def ors_settings() -> Dict[str, Any]:
     }
 
 
+def woo_settings() -> Dict[str, Any]:
+    """WooCommerce (tienda huentelauquen.cl) — API REST con clave de solo lectura."""
+    load_env()
+    url = (os.environ.get("WOO_URL") or "https://huentelauquen.cl").strip().rstrip("/")
+    key = (os.environ.get("WOO_CONSUMER_KEY") or "").strip()
+    secret = (os.environ.get("WOO_CONSUMER_SECRET") or "").strip()
+    return {
+        "url": url,
+        "key": key,
+        "secret": secret,
+        "configurado": bool(key and secret),
+    }
+
+
 def smtp_settings() -> Dict[str, Optional[str]]:
     """
     Credenciales SMTP para envío desde Huente.
