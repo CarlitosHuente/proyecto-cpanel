@@ -207,6 +207,7 @@ def temperatura():
 def configuracion():
     conn = _conn()
     try:
+        PE.asegurar_tablas(conn)
         with conn.cursor() as cur:
             sid, opciones = _sucursal_activa(cur)
             if request.method == "POST" and sid:
@@ -251,6 +252,21 @@ def configuracion():
                             (sid, nombre),
                         )
                         flash(f"«{nombre}» agregado.", "success")
+                elif accion == "trabajador":
+                    nombre = PE.limpiar_nombre(request.form.get("nombre", ""))
+                    if PE.agregar_trabajador(conn, sid, nombre):
+                        flash(f"«{nombre}» agregado al personal.", "success")
+                    if request.form.get("tambien_responsable") and nombre:
+                        cur.execute("""INSERT INTO loc_responsable (sucursal_id, nombre, activo) VALUES (%s, %s, 1)
+                                       ON DUPLICATE KEY UPDATE activo = 1""", (sid, nombre))
+                elif accion == "trabajador_estado":
+                    PE.cambiar_estado_trabajador(conn, sid, request.form.get("id", type=int))
+                elif accion in ("trabajador_mover", "responsable_mover"):
+                    tabla = "loc_trabajador" if accion == "trabajador_mover" else "loc_responsable"
+                    nueva = request.form.get("sucursal_nueva", type=int)
+                    if nueva in {o["sucursal_id"] for o in (opciones or [])} and \
+                            PE.mover(conn, tabla, request.form.get("id", type=int), sid, nueva):
+                        flash(f"Movido a {L.nombre_sucursal(cur, nueva)}.", "success")
                 elif accion == "responsable_estado":
                     cur.execute(
                         "UPDATE loc_responsable SET activo = 1 - activo WHERE id=%s AND sucursal_id=%s",
@@ -260,11 +276,12 @@ def configuracion():
                 return redirect(url_for("locales.configuracion"))
             pts = L.puntos(cur, sid, solo_activos=False) if sid else []
             resp = L.responsables(cur, sid, solo_activos=False) if sid else []
+            trab = PE.trabajadores(cur, sid, solo_activos=False) if sid else []
             nombre = L.nombre_sucursal(cur, sid) if sid else ""
     finally:
         conn.close()
     return render_template("locales/configuracion.html", sucursal=nombre, opciones=opciones,
-                           puntos=pts, responsables=resp, tipos=[t for t in L.RANGOS_TIPO if t != "Producto"])
+                           puntos=pts, responsables=resp, trabajadores=trab, sucursal_id=sid, tipos=[t for t in L.RANGOS_TIPO if t != "Producto"])
 
 
 @locales_bp.route("/registros", methods=["GET", "POST"])

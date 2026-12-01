@@ -220,3 +220,23 @@ def excluir(conn, registro_id: int, excluir_: bool, usuario: str) -> None:
         cur.execute("UPDATE loc_personal SET dudoso = %s, editado_por = %s, editado_at = %s WHERE id = %s",
                     (1 if excluir_ else 0, usuario, datetime.now(), registro_id))
     conn.commit()
+
+
+def mover(conn, tabla: str, registro_id: int, sucursal_actual: int, sucursal_nueva: int) -> bool:
+    """Cambia de sucursal a un trabajador o responsable. Si allá ya existe con el mismo nombre, se reactiva
+    ese y este queda inactivo (no se duplica)."""
+    assert tabla in ("loc_trabajador", "loc_responsable")
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT nombre FROM {tabla} WHERE id = %s AND sucursal_id = %s", (registro_id, sucursal_actual))
+        fila = cur.fetchone()
+        if not fila or sucursal_nueva == sucursal_actual:
+            return False
+        cur.execute(f"SELECT id FROM {tabla} WHERE sucursal_id = %s AND nombre = %s", (sucursal_nueva, fila["nombre"]))
+        otro = cur.fetchone()
+        if otro:
+            cur.execute(f"UPDATE {tabla} SET activo = 1 WHERE id = %s", (otro["id"],))
+            cur.execute(f"UPDATE {tabla} SET activo = 0 WHERE id = %s", (registro_id,))
+        else:
+            cur.execute(f"UPDATE {tabla} SET sucursal_id = %s, activo = 1 WHERE id = %s", (sucursal_nueva, registro_id))
+    conn.commit()
+    return True

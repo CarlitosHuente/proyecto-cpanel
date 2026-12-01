@@ -2,11 +2,11 @@
 {% from "entregas/_iconos.html" import ico %}
 {% block title %}Configuración Locales{% endblock %}
 {% block app_name %}Huente Locales{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=5">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=6">{% endblock %}
 {% block body %}
 <header class="e-bar">
   <a class="e-back" href="{{ url_for('locales.menu') }}" aria-label="Volver al menú">{{ ico('back', 24) }}</a>
-  <div class="e-bar-txt"><small>{{ sucursal }}</small><strong>Equipos y responsables</strong></div>
+  <div class="e-bar-txt"><small>{{ sucursal }}</small><strong>Configuración</strong></div>
 </header>
 <main class="e-main l-cfg">
   {% include "locales/_sucursal.html" %}
@@ -46,14 +46,47 @@
     </form>
   </section>
 
-  <section class="e-sec">
-    <h2>Responsables</h2>
-    {% for r in responsables %}
-    <form method="post" style="display:flex; align-items:center; justify-content:space-between; gap:8px">
-      <input type="hidden" name="accion" value="responsable_estado"><input type="hidden" name="id" value="{{ r.id }}">
-      <span style="{{ '' if r.activo else 'color: var(--muted); text-decoration: line-through' }}">{{ r.nombre }}</span>
-      <button class="e-btn ghost" style="width:auto; height:40px">{{ 'Desactivar' if r.activo else 'Activar' }}</button>
+  {% macro mover(accion, item) -%}
+  {% if opciones and opciones|length > 1 %}
+  <form method="post" style="margin:0">
+    <input type="hidden" name="accion" value="{{ accion }}"><input type="hidden" name="id" value="{{ item.id }}">
+    <select name="sucursal_nueva" class="l-mover" aria-label="Mover {{ item.nombre }} a otra sucursal" onchange="if(this.value) this.form.submit()">
+      <option value="">Mover a…</option>
+      {% for o in opciones if o.sucursal_id != sucursal_id %}<option value="{{ o.sucursal_id }}">{{ o.nombre_sucursal }}</option>{% endfor %}
+    </select>
+  </form>
+  {% endif %}
+  {%- endmacro %}
+
+  <section class="e-sec" id="personal">
+    <h2>Personal (manipuladores)</h2>
+    <span class="e-sub">Quienes aparecen en el control de higiene de este local.</span>
+    {% for t in trabajadores %}
+    <div style="display:flex; align-items:center; gap:8px">
+      <span style="flex:1; {{ '' if t.activo else 'color: var(--muted); text-decoration: line-through' }}">{{ t.nombre }}</span>
+      {{ mover('trabajador_mover', t) }}
+      <form method="post" style="margin:0"><input type="hidden" name="accion" value="trabajador_estado"><input type="hidden" name="id" value="{{ t.id }}">
+        <button class="l-mini">{{ 'Quitar' if t.activo else 'Activar' }}</button></form>
+    </div>
+    {% else %}<span class="e-sub">Aún no hay personal para esta sucursal.</span>{% endfor %}
+    <form method="post" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center">
+      <input type="hidden" name="accion" value="trabajador">
+      <input type="text" name="nombre" placeholder="Nombre y apellido" required maxlength="120" style="flex:1; min-width:180px">
+      <label class="e-sub" style="display:flex; gap:6px; align-items:center"><input type="checkbox" name="tambien_responsable" value="1"> también responsable</label>
+      <button class="e-btn line" style="width:auto">Agregar</button>
     </form>
+  </section>
+
+  <section class="e-sec" id="responsables">
+    <h2>Responsables</h2>
+    <span class="e-sub">Quienes firman los registros (temperaturas, aceite, recepción, turno y personal).</span>
+    {% for r in responsables %}
+    <div style="display:flex; align-items:center; gap:8px">
+      <span style="flex:1; {{ '' if r.activo else 'color: var(--muted); text-decoration: line-through' }}">{{ r.nombre }}</span>
+      {{ mover('responsable_mover', r) }}
+      <form method="post" style="margin:0"><input type="hidden" name="accion" value="responsable_estado"><input type="hidden" name="id" value="{{ r.id }}">
+        <button class="l-mini">{{ 'Quitar' if r.activo else 'Activar' }}</button></form>
+    </div>
     {% else %}<span class="e-sub">Aún no hay responsables para esta sucursal.</span>{% endfor %}
     <form method="post" style="display:flex; gap:8px">
       <input type="hidden" name="accion" value="responsable">
