@@ -30,6 +30,12 @@
     <a href="{{ url_for('entregas.lista', tab=id, q=buscar or None) }}" {% if pestana == id %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
+  <nav class="e-orden" aria-label="Ordenar órdenes">
+    <span>Ordenar:</span>
+    {% for id, label in [('auto', 'Por estado' if pestana == 'pend' else 'Por fecha'), ('num_desc', 'N° orden ↓'), ('num_asc', 'N° orden ↑')] %}
+    <a href="{{ url_for('entregas.lista', tab=pestana, q=buscar or None, orden=id) }}" {% if orden == id %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
 </header>
 
 <main class="e-main">

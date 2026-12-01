@@ -213,10 +213,14 @@ def contadores(cur) -> Dict[str, int]:
     return {k: int(row.get(k) or 0) for k in ("pendiente", "armado", "en_ruta", "entregadas_hoy")}
 
 
-def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 150) -> List[dict]:
+ORDENES = ("auto", "num_desc", "num_asc")
+
+
+def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 150, orden: str = "auto") -> List[dict]:
     """
     pestana: 'pend' (Pendiente/Armado/En Ruta), 'ok' (entregadas últimos 7 días),
              'todas' (cualquier estado, últimos 30 días por fecha de estado).
+    orden: 'auto' (estado y comuna / fecha), 'num_desc' o 'num_asc' (por N° de orden).
     """
     params: list = []
     where = []
@@ -236,6 +240,10 @@ def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 1
             "FIELD(o.estado, 'En Ruta', 'Armado', 'Pendiente', 'Retiro Costanera'), "
             "o.comuna ASC, o.n_orden ASC"
         )
+
+    if orden in ("num_desc", "num_asc"):
+        sentido = "DESC" if orden == "num_desc" else "ASC"
+        orden_sql = f"CAST(o.n_orden AS UNSIGNED) {sentido}, o.n_orden {sentido}"
 
     q = (buscar or "").strip()
     if q:

@@ -64,11 +64,15 @@ def lista():
     if pestana not in ("pend", "ok", "todas"):
         pestana = "pend"
     buscar = request.args.get("q", "").strip()[:80]
+    # El orden elegido se recuerda en la sesión (el chofer no tiene que volver a elegirlo).
+    if request.args.get("orden") in svc.ORDENES:
+        session["entregas_orden"] = request.args["orden"]
+    orden = session.get("entregas_orden", "auto")
     conn = _conn()
     try:
         with conn.cursor() as cur:
             cont = svc.contadores(cur)
-            ordenes = svc.listar_ordenes(cur, pestana, buscar)
+            ordenes = svc.listar_ordenes(cur, pestana, buscar, orden=orden)
             pendientes_drive = drive.hay_trabajo(cur)
     finally:
         conn.close()
@@ -79,6 +83,7 @@ def lista():
         cont=cont,
         pestana=pestana,
         buscar=buscar,
+        orden=orden,
         usuario_corto=svc.nombre_corto(_usuario()),
         hoy_txt=svc.fecha_larga(),
         sync_drive=pendientes_drive or drive.toca_limpieza(),
