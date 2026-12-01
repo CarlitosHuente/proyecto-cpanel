@@ -53,7 +53,14 @@ from utils.despacho_web_maps import (
     url_google_abrir_kml,
 )
 from utils.env_config import ors_settings, woo_settings
-from utils.despacho_web_woo import WooError, WooNoConfigurado, importar_pedidos
+from utils.despacho_web_woo import (
+    MAX_FACTURAS_LOTE,
+    WooError,
+    WooNoConfigurado,
+    descargar_factura_pdf,
+    facturas_pdf_combinadas,
+    importar_pedidos,
+)
 from utils.despacho_web_pdf_parser import parse_factura_pdf_bytes
 from utils.despacho_web_pdf_split import dividir_pdf_por_paginas
 from utils.despacho_web_service import (
@@ -174,6 +181,7 @@ def importar_tienda():
     res["errores_total"] = len(res["errores"])
     res["importadas_total"] = n
     # Cookie de sesión acotada: solo los primeros 25 de cada lista.
+    res["imprimir_n"] = ",".join(o["n_orden"] for o in res["importadas"][:MAX_FACTURAS_LOTE])
     res["importadas"] = res["importadas"][:25]
     res["errores"] = [list(x) for x in res["errores"][:25]]
     session["despacho_web_woo_resultado"] = res
@@ -726,6 +734,15 @@ def orden_editar(n_orden):
 @login_requerido
 @permiso_modulo("despacho_web")
 def orden_imprimir(n_orden):
+    # Primero la factura original de la tienda (en memoria, sin guardar);
+    # si no se puede, el comprobante armado desde la base. ?interno=1 fuerza el comprobante.
+    if request.args.get("interno") != "1" and woo_settings()["configurado"]:
+        try:
+            pdf = descargar_factura_pdf(n_orden)
+            return _pdf_inline(pdf, f"factura-{n_orden}.pdf")
+        except (WooError, WooNoConfigurado) as e:
+            current_app.logger.warning("Factura tienda %s: %s", n_orden, e)
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
@@ -739,6 +756,39 @@ def orden_imprimir(n_orden):
 
     factura = preparar_factura_impresion(orden, detalle)
     return render_template("despacho_web/imprimir_factura.html", factura=factura)
+
+
+def _pdf_inline(pdf: bytes, nombre: str) -> Response:
+    resp = Response(pdf, mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = f'inline; filename="{nombre}"'
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@despacho_web_bp.route("/imprimir-lote")
+@login_requerido
+@permiso_modulo("despacho_web")
+def imprimir_lote():
+    """Facturas originales de la tienda de varios pedidos, en un solo PDF (sin guardar)."""
+    numeros = [x for x in (request.args.get("n") or "").replace(" ", "").split(",") if x.isdigit()]
+    numeros = list(dict.fromkeys(numeros))[:MAX_FACTURAS_LOTE]
+    if not numeros:
+        flash("No hay pedidos para imprimir.", "warning")
+        return redirect(url_for("despacho_web.index"))
+    try:
+        pdf, fallidos = facturas_pdf_combinadas(numeros)
+    except WooNoConfigurado as e:
+        flash(str(e), "danger")
+        return redirect(url_for("despacho_web.index"))
+    if not pdf:
+        flash("La tienda no entregó ninguna factura; use 🖨 en cada orden.", "danger")
+        return redirect(url_for("despacho_web.index"))
+    if fallidos:
+        current_app.logger.warning("Imprimir lote: sin factura %s", ",".join(fallidos))
+    resp = _pdf_inline(pdf, f"facturas-{numeros[0]}-{numeros[-1]}.pdf")
+    if fallidos:
+        resp.headers["X-Facturas-Fallidas"] = ",".join(fallidos)
+    return resp
 
 
 def _paradas_desde_payload(data: dict) -> list[dict]:

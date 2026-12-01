@@ -60,6 +60,9 @@
                 <strong class="text-warning">{{ woo_resultado.errores_total }} con problemas</strong>{% endif %}.
             </p>
             {% if woo_resultado.importadas %}
+            <a href="{{ url_for('despacho_web.imprimir_lote', n=woo_resultado.imprimir_n) }}" target="_blank" class="btn btn-outline-light btn-sm mb-2">
+                🖨 Imprimir las {{ woo_resultado.importadas_total if woo_resultado.importadas_total <= 40 else 40 }} nuevas (facturas de la tienda)
+            </a>
             <ul class="small text-white mb-2">
                 {% for o in woo_resultado.importadas %}
                 <li><a class="link-light" href="{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}">#{{ o.n_orden }}</a> {{ o.cliente }} — {{ o.comuna }} <span class="text-muted">({{ o.estado }})</span></li>

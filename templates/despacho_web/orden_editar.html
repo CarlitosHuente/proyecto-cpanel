@@ -6,6 +6,7 @@
         <h2 class="text-white h4 mb-0">Editar orden N° {{ orden.n_orden }}</h2>
         <div class="d-flex gap-2">
             <a href="{{ url_for('despacho_web.orden_imprimir', n_orden=orden.n_orden) }}" class="btn btn-outline-light btn-sm" target="_blank">🖨 Imprimir factura</a>
+            <a href="{{ url_for('despacho_web.orden_imprimir', n_orden=orden.n_orden, interno=1) }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Comprobante armado desde la base, por si la tienda no responde">Comprobante interno</a>
             <a href="{{ url_for('despacho_web.ordenes') }}" class="btn btn-outline-light btn-sm">← Volver</a>
         </div>
     </div>

@@ -237,3 +237,70 @@ def importar_pedidos(conn, desde: date, usuario: str) -> dict[str, Any]:
         "errores": errores,
         "hora": datetime.now().strftime("%H:%M"),
     }
+
+
+# ── Factura PDF original de la tienda (plugin PDF Invoices & Packing Slips) ──
+# Requiere en la tienda: PDF Invoices → Avanzados → «Tipo de acceso al enlace del
+# documento» = Completo (el enlace se abre con la clave secreta del pedido).
+# El PDF se pide en el momento y se entrega al navegador; no se guarda en disco.
+
+MAX_FACTURAS_LOTE = 40
+
+
+def _n_valido(n_orden: str) -> str:
+    n = str(n_orden or "").strip()
+    if not re.fullmatch(r"\d{1,10}", n):
+        raise WooError(f"N° de pedido no válido: {n_orden!r}")
+    return n
+
+
+def descargar_factura_pdf(n_orden: str) -> bytes:
+    n = _n_valido(n_orden)
+    datos = _get(f"orders/{n}", {"_fields": "id,order_key"}).json() or {}
+    clave = datos.get("order_key")
+    if not clave:
+        raise WooError(f"El pedido {n} no existe en la tienda.")
+    cfg = woo_settings()
+    try:
+        r = requests.get(
+            f"{cfg['url']}/wp-admin/admin-ajax.php",
+            params={
+                "action": "generate_wpo_wcpdf",
+                "document_type": "invoice",
+                "order_ids": datos.get("id") or n,
+                "access_key": clave,
+            },
+            timeout=TIMEOUT_S,
+            headers={"User-Agent": "HuenteDespachoWeb/1.0"},
+        )
+    except requests.RequestException as e:
+        raise WooError(f"No se pudo obtener la factura {n}: {e.__class__.__name__}") from e
+    if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+        raise WooError(
+            f"La tienda no entregó la factura {n} (revise el acceso «Completo» en PDF Invoices)."
+        )
+    return r.content
+
+
+def facturas_pdf_combinadas(numeros: list[str]) -> tuple[bytes, list[str]]:
+    """Une en un solo PDF las facturas de varios pedidos (en memoria). Devuelve (pdf, fallidos)."""
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    fallidos: list[str] = []
+    for n in numeros[:MAX_FACTURAS_LOTE]:
+        try:
+            pdf = descargar_factura_pdf(n)
+            for page in PdfReader(BytesIO(pdf)).pages:
+                writer.add_page(page)
+        except WooNoConfigurado:
+            raise
+        except Exception:  # noqa: BLE001 — se informa el pedido y se sigue
+            fallidos.append(str(n))
+    if not writer.pages:
+        return b"", fallidos
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue(), fallidos
