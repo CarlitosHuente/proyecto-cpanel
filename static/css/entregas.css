@@ -178,3 +178,7 @@ dialog.e-sheet::backdrop { background: rgba(16,24,40,.55); }
 .e-orden a { height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #D0D5DD; display: inline-flex; align-items: center;
   font-weight: 600; color: var(--muted); white-space: nowrap; background: #fff; }
 .e-orden a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.e-tabs a { gap: 4px; padding: 0 4px; text-align: center; line-height: 1.1; font-size: 13px; }
+.e-tab-n { display: inline-flex; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #EFE9FF; color: #4B2C9A; font-size: 11px; font-weight: 800; align-items: center; justify-content: center; }
+.e-tabs a.retiro[aria-current="page"] { color: #4B2C9A; }
+.e-info-retiro { background: #EFE9FF; color: #4B2C9A; border-radius: 14px; padding: 10px 12px; font-size: 13px; }

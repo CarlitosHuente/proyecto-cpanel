@@ -13,7 +13,7 @@
   </div>
 
   <div class="e-stats">
-    <div class="e-stat pend"><b>{{ cont.pendiente }}</b><span>Pendientes</span>{% if cont.retiro %}<small>+{{ cont.retiro }} retiro Costanera</small>{% endif %}</div>
+    <div class="e-stat pend"><b>{{ cont.pendiente }}</b><span>Pendientes</span></div>
     <div class="e-stat arm"><b>{{ cont.armado }}</b><span>Armadas</span></div>
     <div class="e-stat ruta"><b>{{ cont.en_ruta }}</b><span>En ruta</span></div>
     <div class="e-stat ok"><b>{{ cont.entregadas_hoy }}</b><span>Entreg. hoy</span></div>
@@ -26,13 +26,13 @@
   </form>
 
   <nav class="e-tabs" aria-label="Filtrar órdenes">
-    {% for id, label in [('pend', 'Por entregar'), ('ok', 'Entregadas'), ('todas', 'Todas')] %}
-    <a href="{{ url_for('entregas.lista', tab=id, q=buscar or None) }}" {% if pestana == id %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% for id, label in [('pend', 'Despacho'), ('retiro', 'Retiro'), ('ok', 'Entregadas'), ('todas', 'Todas')] %}
+    <a href="{{ url_for('entregas.lista', tab=id, q=buscar or None) }}" class="{{ 'retiro' if id == 'retiro' }}" {% if pestana == id %}aria-current="page"{% endif %}>{{ label }}{% if id == 'retiro' and cont.retiro %} <span class="e-tab-n">{{ cont.retiro }}</span>{% endif %}</a>
     {% endfor %}
   </nav>
   <nav class="e-orden" aria-label="Ordenar órdenes">
     <span>Ordenar:</span>
-    {% for id, label in [('auto', 'Por estado' if pestana == 'pend' else 'Por fecha'), ('num_desc', 'N° orden ↓'), ('num_asc', 'N° orden ↑')] %}
+    {% for id, label in [('auto', 'Por estado' if pestana == 'pend' else ('Más antiguas' if pestana == 'retiro' else 'Por fecha')), ('num_desc', 'N° orden ↓'), ('num_asc', 'N° orden ↑')] %}
     <a href="{{ url_for('entregas.lista', tab=pestana, q=buscar or None, orden=id) }}" {% if orden == id %}aria-current="true"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -45,6 +45,9 @@
   </form>
   {% endif %}
 
+  {% if pestana == 'retiro' and ordenes and not buscar %}
+  <div class="e-info-retiro">Pedidos que el cliente retira en Costanera Center (5° piso). No salen a ruta: cuando el cliente lo retire, toca <b>Entregar</b>.</div>
+  {% endif %}
   {% for o in ordenes %}
   <article class="e-card">
     <a class="e-card-link" href="{{ url_for('entregas.orden', n_orden=o.n_orden) }}">
@@ -82,6 +85,7 @@
   <div class="e-empty">
     {% if buscar %}No hay órdenes que coincidan con «{{ buscar }}».
     {% elif pestana == 'ok' %}No hay entregas en los últimos 7 días.
+    {% elif pestana == 'retiro' %}No hay pedidos esperando retiro en Costanera.
     {% else %}No hay órdenes por entregar. ¡Todo al día!{% endif %}
   </div>
   {% endfor %}

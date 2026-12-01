@@ -61,7 +61,7 @@ def _responder_error(msg: str, destino: str, code: int = 400):
 @permiso_modulo(PERMISO)
 def lista():
     pestana = request.args.get("tab", "pend")
-    if pestana not in ("pend", "ok", "todas"):
+    if pestana not in ("pend", "retiro", "ok", "todas"):
         pestana = "pend"
     buscar = request.args.get("q", "").strip()[:80]
     # El orden elegido se recuerda en la sesión (el chofer no tiene que volver a elegirlo).

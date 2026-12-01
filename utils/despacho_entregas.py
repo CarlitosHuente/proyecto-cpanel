@@ -152,7 +152,7 @@ def mensaje_aviso(orden: dict) -> Optional[str]:
     saludo = f"Hola {nombre}" if nombre else "Hola"
     n = orden.get("n_orden")
     estado = orden.get("estado")
-    if estado == "Pendiente":
+    if estado in ("Pendiente", "Armado", "En Ruta"):
         return f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, su despacho va en camino."
     if estado == "Retiro Costanera":
         return (f"{saludo}, lo contactamos de Huentelauquen por su pedido {n}, "
@@ -219,7 +219,7 @@ ORDENES = ("auto", "num_desc", "num_asc")
 
 def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 150, orden: str = "auto") -> List[dict]:
     """
-    pestana: 'pend' (Pendiente/Armado/En Ruta), 'ok' (entregadas últimos 7 días),
+    pestana: 'pend' (Pendiente/Armado/En Ruta), 'retiro' (Retiro Costanera), 'ok' (entregadas últimos 7 días),
              'todas' (cualquier estado, últimos 30 días por fecha de estado).
     orden: 'auto' (estado y comuna / fecha), 'num_desc' o 'num_asc' (por N° de orden).
     """
@@ -235,10 +235,13 @@ def listar_ordenes(cur, pestana: str = "pend", buscar: str = "", limite: int = 1
         )
         params.append(_inicio_hoy() - timedelta(days=30))
         orden_sql = "o.fecha_estado DESC"
+    elif pestana == "retiro":
+        where.append("o.estado = 'Retiro Costanera'")
+        orden_sql = "o.fecha_estado ASC, o.n_orden ASC"
     else:
-        where.append("o.estado IN ('Pendiente', 'Armado', 'En Ruta', 'Retiro Costanera')")
+        where.append("o.estado IN ('Pendiente', 'Armado', 'En Ruta')")
         orden_sql = (
-            "FIELD(o.estado, 'En Ruta', 'Armado', 'Pendiente', 'Retiro Costanera'), "
+            "FIELD(o.estado, 'En Ruta', 'Armado', 'Pendiente'), "
             "o.comuna ASC, o.n_orden ASC"
         )
 
