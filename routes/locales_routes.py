@@ -17,6 +17,7 @@ from utils import locales_db as L
 from utils import locales_faltantes as F
 from utils import locales_fotos as FOTOS
 from utils import locales_modulos as M
+from utils import locales_personal as PE
 from utils import locales_sync
 from utils.auth import login_requerido, permiso_alguno, permiso_modulo, tiene_permiso
 from utils.db import get_db_connection
@@ -32,7 +33,7 @@ MODULOS = (
     ("Control sanitario", (
         ("temperatura", "Temperatura", "azul", "M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0zM12 9v7", "locales.temperatura", None),
         ("productos", "Productos", "azul", "M3 18l2.5-8.5L19 6l2 12zM3 18h18M9 13h.01M14 11h.01M15 15h.01", "locales.temperatura", "productos"),
-        ("personal", "Personal", "azul", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", None, None),
+        ("personal", "Personal", "azul", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "locales.personal", None),
         ("sanitizacion", "Sanitización diaria", "azul", "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6", None, None),
     )),
     ("Cocina y local", (
@@ -101,7 +102,7 @@ def menu():
     for titulo, items in MODULOS:
         mods = []
         for mid, label, tono, d, endpoint, ancla in items:
-            permiso = P_TEMP if endpoint == "locales.temperatura" else P_COCINA
+            permiso = P_COCINA if endpoint in ("locales.aceite", "locales.recepcion", "locales.turno") else P_TEMP
             habilitado = bool(endpoint) and tiene_permiso(rol, permiso)
             href = url_for(endpoint) + (f"#{ancla}" if ancla else "") if habilitado else None
             mods.append({"id": mid, "label": label, "tono": tono, "d": d, "href": href,
@@ -582,3 +583,92 @@ def ver_foto(foto_id):
 def sincronizar_fotos():
     """Copia a Drive las fotos pendientes (lo llama el navegador al abrir una pantalla)."""
     return jsonify({"ok": True, **FOTOS.procesar_pendientes(limite=4)})
+
+
+# =========================================================================== Personal (control sanitario)
+
+
+@locales_bp.route("/personal", methods=["GET", "POST"])
+@login_requerido
+@permiso_modulo(P_TEMP)
+def personal():
+    """Higiene del personal: una evaluación por trabajador y día (igual que la hoja Registro_Personal)."""
+    hoy = date.today()
+    fecha = hoy
+    if _puede_config():
+        try:
+            pedida = datetime.strptime(request.values.get("fecha", ""), "%Y-%m-%d").date()
+            if hoy - timedelta(days=7) <= pedida <= hoy:
+                fecha = pedida
+        except ValueError:
+            pass
+    conn = get_db_connection()
+    try:
+        PE.asegurar_tablas(conn)
+        with conn.cursor() as cur:
+            sid, opciones = _sucursal_activa(cur)
+            if not sid:
+                return _sin_sucursal()
+            if request.method == "POST":
+                volver = url_for("locales.personal", fecha=fecha.isoformat() if fecha != hoy else None)
+                if request.form.get("accion") == "nuevo":
+                    nombre = request.form.get("nombre", "")
+                    if PE.agregar_trabajador(conn, sid, nombre):
+                        flash(f"«{PE.limpiar_nombre(nombre)}» agregado a la lista.", "success")
+                    else:
+                        flash("Escribe el nombre del trabajador.", "warning")
+                    return redirect(volver + "#lista")
+                if request.form.get("accion") == "estado" and _puede_config():
+                    PE.cambiar_estado_trabajador(conn, sid, request.form.get("id", type=int))
+                    return redirect(volver + "#lista")
+                cuando = None
+                if fecha != hoy:
+                    cuando = datetime.combine(fecha, datetime.now().time()).replace(microsecond=0)
+                n, errores, avisos = PE.guardar_dia(conn, sid, fecha, request.form, request.form.get("responsable", ""),
+                                                    _usuario(), cuando)
+                if errores:
+                    flash(" ".join(errores), "danger")
+                    session["loc_borrador_mod"] = {"mod": "personal", "form": request.form.to_dict()}
+                    return redirect(volver)
+                msg = f"Personal: {n} evaluado{'s' if n != 1 else ''}."
+                flash(msg + (" Ojo: " + " ".join(avisos) if avisos else ""), "warning" if avisos else "success")
+                return redirect(url_for("locales.menu"))
+            lista = PE.trabajadores(cur, sid, solo_activos=False)
+            hechas = PE.evaluaciones_dia(cur, sid, fecha)
+            historial = PE.ultimos(cur, sid, 7)
+            responsables = L.responsables(cur, sid)
+            nombre_suc = L.nombre_sucursal(cur, sid)
+    finally:
+        conn.close()
+    previo = session.pop("loc_borrador_mod", None)
+    form = previo["form"] if previo and previo.get("mod") == "personal" else {}
+    activos = [t for t in lista if t["activo"]]
+    for t in activos:
+        t["hoy"] = hechas.get(t["nombre"].strip().lower())
+        t["malos_hoy"] = PE.incumplimientos(t["hoy"]) if t["hoy"] else []
+    dias = []
+    for r in historial:
+        if not dias or dias[-1]["fecha"] != r["fecha"]:
+            dias.append({"fecha": r["fecha"], "filas": []})
+        dias[-1]["filas"].append(r)
+    responsable_sel = form.get("responsable") or next((h["responsable"] for h in hechas.values() if h.get("responsable")), "")
+    return render_template(
+        "locales/personal.html", sucursal=nombre_suc, opciones=opciones, fecha=fecha, hoy=hoy, trabajadores=activos,
+        inactivos=[t for t in lista if not t["activo"]], criterios=PE.CRITERIOS, dias=dias, form=form,
+        responsables=responsables, responsable_sel=responsable_sel, puede_config=_puede_config(),
+        evaluados=sum(1 for t in activos if t["hoy"]),
+    )
+
+
+@locales_bp.route("/personal/<int:registro_id>/excluir", methods=["POST"])
+@login_requerido
+@permiso_modulo(P_CONFIG)
+def personal_excluir(registro_id):
+    excluir_ = request.form.get("accion") != "restaurar"
+    conn = get_db_connection()
+    try:
+        PE.excluir(conn, registro_id, excluir_, _usuario())
+    finally:
+        conn.close()
+    flash("Registro excluido de los informes." if excluir_ else "Registro restaurado.", "success")
+    return redirect(url_for("locales.personal") + f"#p{registro_id}")

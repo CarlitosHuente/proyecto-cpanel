@@ -232,8 +232,30 @@
     aviso.textContent = msg; aviso.hidden = !msg;
   }
 
+  // ---- Personal: marcar presente abre los criterios
+  function personal() {
+    var n = 0, nc = 0;
+    form.querySelectorAll("[data-trab]").forEach(function (t) {
+      var ev = t.querySelector('input[name^="ev_"]');
+      var det = t.querySelector("[data-trab-det]");
+      det.hidden = !ev.checked;
+      if (ev.checked) {
+        n++;
+        if (det.querySelector(".l-crit input:checked")) nc++;
+      }
+    });
+    if (resumen) resumen.textContent = n ? n + " por guardar" + (nc ? " · " + nc + " con algo que no cumple" : "") : "Marca a quienes están en el turno";
+    if (boton && !boton.classList.contains("is-loading")) boton.disabled = n === 0;
+  }
+  var todos = form.querySelector("[data-todos]");
+  if (todos) todos.addEventListener("click", function () {
+    form.querySelectorAll("[data-pendiente]").forEach(function (c) { c.checked = true; });
+    actualizar(); guardarBorrador();
+  });
+
   function actualizar() {
     condicionales();
+    if (modulo === "personal") personal();
     if (modulo === "turno") items();
     if (modulo === "recepcion") recepcion();
     var litrosOpc = form.querySelector("[data-litros-opc]");
@@ -246,7 +268,7 @@
     var datos = {};
     form.querySelectorAll("input, select, textarea").forEach(function (el) {
       if (!el.name || el.type === "file") return;
-      if (el.type === "radio") { if (el.checked) datos[el.name] = el.value; return; }
+      if (el.type === "radio" || el.type === "checkbox") { if (el.checked) datos[el.name] = el.value; return; }
       if (el.value) datos[el.name] = el.value;
     });
     try { localStorage.setItem(clave, JSON.stringify({ t: Date.now(), d: datos })); } catch (e) { /* nada */ }
@@ -257,13 +279,13 @@
     if (!b || Date.now() - b.t > 12 * 3600 * 1000) return;
     Object.keys(b.d).forEach(function (k) {
       form.querySelectorAll('[name="' + k + '"]').forEach(function (el) {
-        if (el.type === "radio") el.checked = el.value === b.d[k];
+        if (el.type === "radio" || el.type === "checkbox") el.checked = el.value === b.d[k];
         else if (!el.value) el.value = b.d[k];
       });
     });
   }
   // Si el servidor devolvió lo enviado (error), eso manda; si no, se recupera el borrador.
-  var vieneDelServidor = !!form.querySelector('[name="responsable"]') && Array.prototype.some.call(
+  var vieneDelServidor = form.getAttribute("data-servidor") === "1" || modulo !== "personal" && Array.prototype.some.call(
     form.querySelectorAll("input[type=radio]"), function (r) { return r.checked; });
   if (!vieneDelServidor) restaurar();
 
@@ -287,7 +309,7 @@
       alert(problemas.join("\n"));
       return;
     }
-    if (boton) { boton.disabled = true; boton.textContent = "Guardando…"; }
+    if (boton) { boton.classList.add("is-loading"); boton.disabled = true; boton.textContent = "Guardando…"; }
     try { localStorage.removeItem(clave); } catch (e) { /* nada */ }
   });
   // Si el navegador bloquea el envío por un campo obligatorio, el botón vuelve a estar disponible.

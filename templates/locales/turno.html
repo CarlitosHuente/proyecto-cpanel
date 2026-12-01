@@ -3,7 +3,7 @@
 {% import "locales/_campos.html" as c with context %}
 {% block title %}Cambio de turno{% endblock %}
 {% block app_name %}Huente Locales{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=5">{% endblock %}
 {% block body %}
 {{ c.cabecera('Cambio de turno', sucursal) }}
 <div class="e-main" style="gap:10px">
@@ -66,5 +66,5 @@
   <span class="e-sub" style="text-align:center" data-resumen></span>
   <button type="submit" form="form-mod" class="e-btn ok big" data-guardar>Guardar cambio de turno</button>
 </footer>
-<script src="{{ url_for('static', filename='js/locales.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=4"></script>
 {% endblock %}

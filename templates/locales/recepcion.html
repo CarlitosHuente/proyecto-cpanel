@@ -3,7 +3,7 @@
 {% import "locales/_campos.html" as c with context %}
 {% block title %}Recepción de mercadería{% endblock %}
 {% block app_name %}Huente Locales{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=5">{% endblock %}
 {% macro sino(nombre, valor, si_mal) -%}
 <div class="l-opciones" style="grid-template-columns:1fr 1fr">
   <label class="l-opc {{ 'mal' if si_mal else 'bien' }}"><input type="radio" name="{{ nombre }}" value="si" required {% if valor == 'si' %}checked{% endif %}><span>Sí</span></label>
@@ -81,5 +81,5 @@
 <footer class="e-foot">
   <button type="submit" form="form-mod" class="e-btn ok big" data-guardar>Guardar recepción</button>
 </footer>
-<script src="{{ url_for('static', filename='js/locales.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/locales.js') }}?v=4"></script>
 {% endblock %}

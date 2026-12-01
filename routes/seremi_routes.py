@@ -16,7 +16,7 @@ seremi_bp = Blueprint("seremi", __name__, url_prefix="/seremi")
 
 # --- NUEVA FUNCIÓN INTELIGENTE ---
 def _datos(hoja):
-    """Temperaturas, cambio de aceite y recepción desde la base (Huente Locales); el resto desde la planilla."""
+    """Temperaturas, aceite, recepción y personal desde la base (Huente Locales); el resto desde la planilla."""
     if locales_seremi.desde_db(hoja):
         return locales_seremi.dataframe(hoja)
     return obtener_datos(hoja)
@@ -422,7 +422,7 @@ def personal():
     if sucursal_activa is None:
         return render_template("403.html"), 403
 
-    df = obtener_datos("registro_personal")
+    df = _datos("registro_personal")
     df.columns = df.columns.str.strip().str.upper()
     cols = pd.Series(df.columns)
     for dup in cols[cols.duplicated()].unique():
@@ -566,7 +566,7 @@ def imprimir_personal():
     if sucursal_activa is None:
         return "Acceso Denegado", 403
 
-    df = obtener_datos("registro_personal")
+    df = _datos("registro_personal")
     df.columns = df.columns.str.strip().str.upper()
     df = _aplicar_fechas(df, "registro_personal")
     mes, año, _ = _resolver_periodo(request, df, sucursal_activa)

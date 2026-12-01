@@ -98,3 +98,24 @@ textarea.l-in { height: auto; min-height: 64px; padding: 10px 12px; font-family:
 .l-aviso-campo { font-size: 13px; font-weight: 600; color: #A11B1B; }
 .l-aviso-campo[hidden] { display: none; }
 details.l-hist-det summary { cursor: pointer; font-size: 13px; color: var(--link); }
+/* ---- Personal */
+.l-pres { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 40px; }
+.l-pres input { position: absolute; opacity: 0; pointer-events: none; }
+.l-pres b { flex: 1; font-size: 15px; }
+.l-pres-box { width: 26px; height: 26px; flex: none; border-radius: 8px; border: 2px solid #98A2B3; background: #fff; display: flex; align-items: center; justify-content: center; }
+.l-pres input:checked + .l-pres-box { background: var(--ok); border-color: var(--ok); }
+.l-pres input:checked + .l-pres-box::after { content: ""; width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.l-pres input:focus-visible + .l-pres-box { outline: 3px solid var(--link); outline-offset: 2px; }
+.l-item.l-hecho { background: #FAFBFC; }
+.l-crit { display: flex; flex-wrap: wrap; gap: 6px; }
+.l-crit label { position: relative; }
+.l-crit input { position: absolute; opacity: 0; pointer-events: none; }
+.l-crit span { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; font-weight: 700;
+  background: var(--ok-soft); color: var(--ok-ink); border: 1.5px solid transparent; cursor: pointer; }
+.l-crit span::before { content: "✓"; }
+.l-crit input:checked + span { background: #FDECEC; color: #A11B1B; border-color: #C42B2B; text-decoration: line-through; }
+.l-crit input:checked + span::before { content: "✗"; }
+.l-crit input:focus-visible + span { outline: 3px solid var(--link); outline-offset: 2px; }
+.l-pers-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid #EEF0F2; font-size: 14px; }
+.l-pers-fila.excl { opacity: .5; text-decoration: line-through; }
+.l-hist-det > summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 14px; }

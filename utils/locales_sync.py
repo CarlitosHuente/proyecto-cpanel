@@ -159,13 +159,22 @@ def _estado_turno(obs: Optional[str]) -> str:
     return "obs" if any(p in t for p in _PROBLEMA) else "bien"
 
 
+def _cumple(v) -> Optional[int]:
+    t = str(v or "").strip().lower()
+    if t.startswith("no"):
+        return 0
+    return 1 if t.startswith("cumple") or t in ("si", "sí") else None
+
+
 def importar_modulos(conn, df_aceite: Optional[pd.DataFrame] = None, df_recepcion: Optional[pd.DataFrame] = None,
-                     df_turno: Optional[pd.DataFrame] = None) -> dict:
-    """Cambio de aceite, recepción y cambio de turno de AppSheet → base (idempotente por clave)."""
+                     df_turno: Optional[pd.DataFrame] = None, df_personal: Optional[pd.DataFrame] = None) -> dict:
+    """Cambio de aceite, recepción, cambio de turno y personal de AppSheet → base (idempotente por clave)."""
     from utils import locales_modulos as M
+    from utils import locales_personal as PE
 
     M.asegurar_tablas(conn)
-    res = {"aceite_nuevas": 0, "recepcion_nuevas": 0, "turno_nuevas": 0, "omitidas": 0}
+    PE.asegurar_tablas(conn)
+    res = {"aceite_nuevas": 0, "recepcion_nuevas": 0, "turno_nuevas": 0, "personal_nuevas": 0, "omitidas": 0}
     with conn.cursor() as cur:
         mapa_suc = L.mapa_sucursales(cur)
 
@@ -261,6 +270,33 @@ def importar_modulos(conn, df_aceite: Optional[pd.DataFrame] = None, df_recepcio
                     items)
                 res["turno_nuevas"] += 1
         conn.commit()
+
+    if df_personal is not None and not df_personal.empty:
+        filas = []
+        for r in _norm_cols(df_personal).to_dict("records"):
+            sid, f = suc(r.get("SUCURSAL")), _fecha(r.get("FECHA"))
+            nombre = PE.limpiar_nombre(_txt(r.get("NOMBRE TRABAJADOR"), 120) or "")
+            if not sid or not f or f < FECHA_MINIMA or not nombre:
+                res["omitidas"] += 1
+                continue
+            salud = 0 if str(r.get("SALUD") or "").strip().lower().startswith("no") else 1
+            filas.append((sid, f.date(), f, nombre, *[_cumple(r.get(col)) for _, _, col, _ in PE.CRITERIOS], salud,
+                          _txt(r.get("OBSERVACIONES")), _txt(r.get("RESPONSABLE"), 120),
+                          M.clave("pe", sid, f.isoformat(), nombre)))
+        cols = ", ".join(PE.CODIGOS)
+        with conn.cursor() as cur:
+            for i in range(0, len(filas), 1000):
+                cur.executemany(
+                    f"""INSERT IGNORE INTO loc_personal (sucursal_id, fecha, registrado_at, nombre, {cols}, salud, obs,
+                            responsable, origen, clave)
+                        VALUES (%s, %s, %s, %s, {', '.join(['%s'] * len(PE.CODIGOS))}, %s, %s, %s, 'appsheet', %s)""",
+                    filas[i:i + 1000])
+                res["personal_nuevas"] += cur.rowcount
+            cur.execute("SELECT COUNT(*) AS n FROM loc_trabajador")
+            vacia = not int((cur.fetchone() or {}).get("n") or 0)
+        conn.commit()
+        if vacia:
+            res["trabajadores_sembrados"] = PE.sembrar_trabajadores(conn)
     return res
 
 
@@ -275,10 +311,11 @@ def sincronizar_modulos(forzar: bool = False, descargar: Callable[[str], pd.Data
         _ultima_mod = time.time()
         from utils.sheet_cache import URLS
 
-        dfs = {k: (descargar(k) if k in URLS else None) for k in ("cambio_aceite", "recepcion_mercaderia", "cambio_turno")}
+        dfs = {k: (descargar(k) if k in URLS else None) for k in ("cambio_aceite", "recepcion_mercaderia", "cambio_turno", "registro_personal")}
         conn = get_db_connection()
         try:
-            res = importar_modulos(conn, dfs["cambio_aceite"], dfs["recepcion_mercaderia"], dfs["cambio_turno"])
+            res = importar_modulos(conn, dfs["cambio_aceite"], dfs["recepcion_mercaderia"], dfs["cambio_turno"],
+                                   dfs["registro_personal"])
         finally:
             conn.close()
         log.info("Locales: sincronización AppSheet (módulos) %s", res)

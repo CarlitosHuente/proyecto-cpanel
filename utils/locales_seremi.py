@@ -17,7 +17,7 @@ from utils import locales_sync
 from utils.db import get_db_connection
 
 HOJAS = ("temperatura_equipos", "temperatura_productos", "equipos_info")
-HOJAS_MODULOS = ("cambio_aceite", "recepcion_mercaderia")
+HOJAS_MODULOS = ("cambio_aceite", "recepcion_mercaderia", "registro_personal")
 
 
 def desde_db(hoja: str) -> bool:
@@ -47,6 +47,22 @@ def _modulos(hoja: str) -> pd.DataFrame:
                           "RESPONSABLE": r["responsable"] or "", "OBSERVACIONES": r["obs"] or ""}
                          for r in cur.fetchall() or []]
                 cols = ["SUCURSAL", "FECHA", "EQUIPO", "TIPO_MANTENIMIENTO", "CANTIDAD (LTS)", "RESPONSABLE", "OBSERVACIONES"]
+            elif hoja == "registro_personal":
+                from utils import locales_personal as PE
+
+                PE.asegurar_tablas(conn)
+                cur.execute("""SELECT s.nombre_sucursal, p.* FROM loc_personal p
+                               JOIN Sucursales s ON s.sucursal_id = p.sucursal_id WHERE p.dudoso = 0""")
+                txt = {1: "Cumple", 0: "No Cumple", None: ""}
+                filas = []
+                for r in cur.fetchall() or []:
+                    fila = {"FECHA": r["registrado_at"], "SUCURSAL": r["nombre_sucursal"], "NOMBRE TRABAJADOR": r["nombre"]}
+                    for cod, _, col, _ in PE.CRITERIOS:
+                        fila[col] = txt.get(r[cod], "")
+                    fila.update({"SALUD": "Optima" if r["salud"] else "No Optima", "OBSERVACIONES": r["obs"] or "",
+                                 "RESPONSABLE": r["responsable"] or ""})
+                    filas.append(fila)
+                cols = ["FECHA", "SUCURSAL", "NOMBRE TRABAJADOR"] + [c[2] for c in PE.CRITERIOS] + ["SALUD", "OBSERVACIONES", "RESPONSABLE"]
             else:
                 cur.execute("""SELECT s.nombre_sucursal, r.* FROM loc_recepcion r
                                JOIN Sucursales s ON s.sucursal_id = r.sucursal_id WHERE r.dudoso = 0""")
