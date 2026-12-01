@@ -13,7 +13,7 @@
   </div>
 
   <div class="e-stats">
-    <div class="e-stat pend"><b>{{ cont.pendiente }}</b><span>Pendientes</span></div>
+    <div class="e-stat pend"><b>{{ cont.pendiente }}</b><span>Pendientes</span>{% if cont.retiro %}<small>+{{ cont.retiro }} retiro Costanera</small>{% endif %}</div>
     <div class="e-stat arm"><b>{{ cont.armado }}</b><span>Armadas</span></div>
     <div class="e-stat ruta"><b>{{ cont.en_ruta }}</b><span>En ruta</span></div>
     <div class="e-stat ok"><b>{{ cont.entregadas_hoy }}</b><span>Entreg. hoy</span></div>

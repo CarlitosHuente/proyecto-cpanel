@@ -203,14 +203,15 @@ def contadores(cur) -> Dict[str, int]:
             SUM(estado = 'Pendiente') AS pendiente,
             SUM(estado = 'Armado') AS armado,
             SUM(estado = 'En Ruta') AS en_ruta,
-            SUM(estado = 'Entregada' AND fecha_estado >= %s) AS entregadas_hoy
+            SUM(estado = 'Entregada' AND fecha_estado >= %s) AS entregadas_hoy,
+            SUM(estado = 'Retiro Costanera') AS retiro
         FROM {TBL_ORDEN}
-        WHERE estado IN ('Pendiente', 'Armado', 'En Ruta', 'Entregada')
+        WHERE estado IN ('Pendiente', 'Armado', 'En Ruta', 'Entregada', 'Retiro Costanera')
         """,
         (_inicio_hoy(),),
     )
     row = cur.fetchone() or {}
-    return {k: int(row.get(k) or 0) for k in ("pendiente", "armado", "en_ruta", "entregadas_hoy")}
+    return {k: int(row.get(k) or 0) for k in ("pendiente", "armado", "en_ruta", "entregadas_hoy", "retiro")}
 
 
 ORDENES = ("auto", "num_desc", "num_asc")

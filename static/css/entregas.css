@@ -39,6 +39,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .e-stat { border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 1px; }
 .e-stat b { font-size: 20px; font-weight: 800; }
 .e-stat span { font-size: 11.5px; font-weight: 600; }
+.e-stat small { font-size: 10px; font-weight: 600; opacity: .8; line-height: 1.2; }
 .e-stat.pend { background: var(--pend-soft); color: var(--pend-ink); }
 .e-stat.arm { background: var(--arm-soft); color: var(--arm-ink); }
 .e-stat.ruta { background: var(--ruta-soft); color: var(--ruta-ink); }
