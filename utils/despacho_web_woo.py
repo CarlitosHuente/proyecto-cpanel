@@ -244,7 +244,7 @@ def importar_pedidos(conn, desde: date, usuario: str) -> dict[str, Any]:
 # documento» = Completo (el enlace se abre con la clave secreta del pedido).
 # El PDF se pide en el momento y se entrega al navegador; no se guarda en disco.
 
-MAX_FACTURAS_LOTE = 40
+MAX_FACTURAS_LOTE = 25
 
 
 def _n_valido(n_orden: str) -> str:
@@ -254,12 +254,21 @@ def _n_valido(n_orden: str) -> str:
     return n
 
 
-def descargar_factura_pdf(n_orden: str) -> bytes:
-    n = _n_valido(n_orden)
-    datos = _get(f"orders/{n}", {"_fields": "id,order_key"}).json() or {}
-    clave = datos.get("order_key")
-    if not clave:
-        raise WooError(f"El pedido {n} no existe en la tienda.")
+def _claves_pedidos(numeros: list[str]) -> dict[str, tuple[int, str]]:
+    """n_orden → (id, order_key) en una sola llamada a la API."""
+    ns = [_n_valido(n) for n in numeros]
+    datos = _get(
+        "orders",
+        {"include": ",".join(ns), "per_page": 100, "_fields": "id,number,order_key"},
+    ).json() or []
+    out = {}
+    for d in datos:
+        if d.get("order_key"):
+            out[str(d.get("number") or d.get("id"))] = (d.get("id"), d["order_key"])
+    return out
+
+
+def _pdf_factura(pedido_id, clave: str, n: str) -> bytes:
     cfg = woo_settings()
     try:
         r = requests.get(
@@ -267,10 +276,10 @@ def descargar_factura_pdf(n_orden: str) -> bytes:
             params={
                 "action": "generate_wpo_wcpdf",
                 "document_type": "invoice",
-                "order_ids": datos.get("id") or n,
+                "order_ids": pedido_id,
                 "access_key": clave,
             },
-            timeout=TIMEOUT_S,
+            timeout=40,
             headers={"User-Agent": "HuenteDespachoWeb/1.0"},
         )
     except requests.RequestException as e:
@@ -282,23 +291,50 @@ def descargar_factura_pdf(n_orden: str) -> bytes:
     return r.content
 
 
+def descargar_factura_pdf(n_orden: str) -> bytes:
+    n = _n_valido(n_orden)
+    claves = _claves_pedidos([n])
+    if n not in claves:
+        raise WooError(f"El pedido {n} no existe en la tienda.")
+    return _pdf_factura(claves[n][0], claves[n][1], n)
+
+
 def facturas_pdf_combinadas(numeros: list[str]) -> tuple[bytes, list[str]]:
-    """Une en un solo PDF las facturas de varios pedidos (en memoria). Devuelve (pdf, fallidos)."""
+    """
+    Une en un solo PDF las facturas de varios pedidos (en memoria). Devuelve (pdf, fallidos).
+    La tienda tarda varios segundos por factura: se piden de a 4 en paralelo.
+    """
+    from concurrent.futures import ThreadPoolExecutor
     from io import BytesIO
 
     from pypdf import PdfReader, PdfWriter
 
+    numeros = [n for n in numeros if re.fullmatch(r"\d{1,10}", str(n))][:MAX_FACTURAS_LOTE]
+    claves = _claves_pedidos(numeros) if numeros else {}
+
+    def bajar(n):
+        if n not in claves:
+            return n, None
+        try:
+            return n, _pdf_factura(claves[n][0], claves[n][1], n)
+        except Exception:  # noqa: BLE001
+            return n, None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        resultados = dict(ex.map(bajar, numeros))
+
     writer = PdfWriter()
     fallidos: list[str] = []
-    for n in numeros[:MAX_FACTURAS_LOTE]:
+    for n in numeros:  # respeta el orden pedido
+        pdf = resultados.get(n)
+        if not pdf:
+            fallidos.append(n)
+            continue
         try:
-            pdf = descargar_factura_pdf(n)
             for page in PdfReader(BytesIO(pdf)).pages:
                 writer.add_page(page)
-        except WooNoConfigurado:
-            raise
-        except Exception:  # noqa: BLE001 — se informa el pedido y se sigue
-            fallidos.append(str(n))
+        except Exception:  # noqa: BLE001
+            fallidos.append(n)
     if not writer.pages:
         return b"", fallidos
     out = BytesIO()

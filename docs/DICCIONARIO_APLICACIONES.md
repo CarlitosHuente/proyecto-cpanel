@@ -298,7 +298,7 @@ Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).
 - Estado inicial «Retiro Costanera» si el método es retiro (`local_pickup`), si no «Pendiente». `creado_por` = `<usuario> (tienda web)`; `respaldo` vacío (no se guarda PDF).
 - Pedidos con celular inválido u otro problema se listan en pantalla para cargarlos con PDF o corregirlos.
 - **Imprimir (🖨):** `…/ordenes/<n>/imprimir` muestra la **factura PDF original de la tienda** (plugin PDF Invoices & Packing Slips): pide el `order_key` por API y abre `admin-ajax.php?action=generate_wpo_wcpdf&document_type=invoice&access_key=<order_key>`; se entrega en línea y no se guarda. Si la tienda no responde, cae al comprobante armado desde la base (`?interno=1` lo fuerza).
-- **Imprimir las nuevas:** tras importar, botón que abre `GET /despacho-web/imprimir-lote?n=a,b,c` — une en memoria (pypdf) las facturas de hasta 40 pedidos en un solo PDF.
+- **Imprimir las nuevas:** tras importar, botón que abre `GET /despacho-web/imprimir-lote?n=a,b,c` — une en memoria (pypdf) las facturas de hasta 25 pedidos en un solo PDF (la tienda tarda ~8 s por factura; se piden de a 4 en paralelo).
 - Requisito en la tienda: PDF Invoices → Avanzados → «Tipo de acceso al enlace del documento» = **Completo** (activado 2026-12-01).
 
 **Variables:** `WOO_URL` (default `https://huentelauquen.cl`), `WOO_CONSUMER_KEY`, `WOO_CONSUMER_SECRET` — clave REST API con permiso **Lectura** (WooCommerce → Ajustes → Avanzado → REST API). En producción van en Application Environment de cPanel.  
