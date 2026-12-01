@@ -87,15 +87,21 @@
             </form>
         </div>
         <div class="table-responsive">
-            <table class="table table-dark table-hover table-sm mb-0 align-middle">
+            <style>
+                th[data-col] { cursor: pointer; user-select: none; white-space: nowrap; }
+                th[data-col]::after { content: " ⇅"; opacity: .35; font-size: .8em; }
+                th[data-col][aria-sort="ascending"]::after { content: " ▲"; opacity: 1; }
+                th[data-col][aria-sort="descending"]::after { content: " ▼"; opacity: 1; }
+            </style>
+            <table class="table table-dark table-hover table-sm mb-0 align-middle" id="tablaInbox">
                 <thead>
                     <tr>
-                        <th>N° Orden</th>
-                        <th>Fecha O.C</th>
-                        <th>Cliente</th>
-                        <th>Comuna</th>
-                        <th>Estado</th>
-                        <th>Transporte</th>
+                        <th data-col="0" data-tipo="num" title="Ordenar por N° de orden">N° Orden</th>
+                        <th data-col="1" data-tipo="txt" title="Ordenar por fecha">Fecha O.C</th>
+                        <th data-col="2" data-tipo="txt" title="Ordenar por cliente">Cliente</th>
+                        <th data-col="3" data-tipo="txt" title="Ordenar por comuna">Comuna</th>
+                        <th data-col="4" data-tipo="txt" title="Ordenar por estado">Estado</th>
+                        <th data-col="5" data-tipo="txt" title="Ordenar por transporte">Transporte</th>
                         <th>Celular</th>
                         <th></th>
                     </tr>
@@ -103,8 +109,8 @@
                 <tbody>
                     {% for o in ordenes %}
                     <tr>
-                        <td class="fw-bold" style="cursor:pointer" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.n_orden }}</td>
-                        <td style="cursor:pointer" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.fecha_oc|ddmmaaaa }}</td>
+                        <td class="fw-bold" style="cursor:pointer" data-v="{{ o.n_orden }}" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.n_orden }}</td>
+                        <td style="cursor:pointer" data-v="{{ o.fecha_oc.isoformat() if o.fecha_oc else '' }}" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.fecha_oc|ddmmaaaa }}</td>
                         <td style="cursor:pointer" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.cliente }}</td>
                         <td style="cursor:pointer" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ o.comuna or '—' }}</td>
                         <td style="cursor:pointer" onclick="window.location='{{ url_for('despacho_web.orden_editar', n_orden=o.n_orden) }}'">{{ badge_estado(o.estado) }}</td>
@@ -123,6 +129,41 @@
     </div>
 </div>
 <script>
+// Ordenar la bandeja al hacer clic en un encabezado (se recuerda en este navegador).
+(function () {
+    const tabla = document.getElementById('tablaInbox');
+    if (!tabla) return;
+    const cuerpo = tabla.tBodies[0];
+    const filas = Array.from(cuerpo.rows).filter(r => r.cells.length > 1);
+    if (filas.length < 2) return;
+    const valor = (fila, col, tipo) => {
+        const td = fila.cells[col];
+        const v = (td.dataset.v !== undefined ? td.dataset.v : td.textContent).trim();
+        if (tipo === 'num') { const n = parseFloat(v.replace(/[^\d.]/g, '')); return isNaN(n) ? Infinity : n; }
+        return v.toLocaleLowerCase('es');
+    };
+    function ordenar(col, dir) {
+        const th = tabla.querySelector(`th[data-col="${col}"]`);
+        if (!th) return;
+        const tipo = th.dataset.tipo, f = dir === 'ascending' ? 1 : -1;
+        filas.sort((a, b) => {
+            const x = valor(a, col, tipo), y = valor(b, col, tipo);
+            if (x === y) return 0;
+            if (x === '' || x === Infinity) return 1;
+            if (y === '' || y === Infinity) return -1;
+            return (tipo === 'num' ? x - y : x.localeCompare(y, 'es', { numeric: true })) * f;
+        });
+        filas.forEach(r => cuerpo.appendChild(r));
+        tabla.querySelectorAll('th[data-col]').forEach(h => h.removeAttribute('aria-sort'));
+        th.setAttribute('aria-sort', dir);
+        try { localStorage.setItem('dw_orden', JSON.stringify([col, dir])); } catch (e) {}
+    }
+    tabla.querySelectorAll('th[data-col]').forEach(th => th.addEventListener('click', () => {
+        ordenar(th.dataset.col, th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending');
+    }));
+    try { const g = JSON.parse(localStorage.getItem('dw_orden') || 'null'); if (g) ordenar(g[0], g[1]); } catch (e) {}
+})();
+
 document.getElementById('formUploadDw').addEventListener('submit', function() {
     const btn = document.getElementById('btnProcesar');
     btn.disabled = true;
