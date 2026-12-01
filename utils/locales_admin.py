@@ -49,6 +49,12 @@ def panel(cur, hoy: Optional[date] = None) -> List[dict]:
         r["temp7"] = round(100 * (esp - (r7.get("faltan") or 0)) / esp) if esp else None
         cur.execute("SELECT COUNT(*) n FROM loc_trabajador WHERE sucursal_id=%s AND activo=1", (sid,))
         r["personal_total"] = int(cur.fetchone()["n"])
+        cur.execute("""SELECT SUM(v.sucursal_id = %s) llegan, SUM(t.sucursal_id = %s AND v.sucursal_id <> %s) salen
+                       FROM loc_personal_visita v JOIN loc_trabajador t ON t.id = v.trabajador_id WHERE v.fecha = %s""",
+                    (sid, sid, sid, hoy))
+        x = cur.fetchone()
+        r["personal_total"] += int(x["llegan"] or 0) - int(x["salen"] or 0)
+        r["apoyos"] = int(x["llegan"] or 0)
         cur.execute("""SELECT COUNT(DISTINCT nombre) n,
                               SUM(salud=0 OR pelo=0 OR afeitado=0 OR unas=0 OR joyas=0 OR uniforme=0 OR cofia=0 OR mascarilla=0) nc
                        FROM loc_personal WHERE sucursal_id=%s AND fecha=%s AND dudoso=0""", (sid, hoy))

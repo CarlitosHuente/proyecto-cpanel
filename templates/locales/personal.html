@@ -3,7 +3,7 @@
 {% import "locales/_campos.html" as c with context %}
 {% block title %}Personal{% endblock %}
 {% block app_name %}Huente Locales{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=6">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/locales.css') }}?v=8">{% endblock %}
 {% block body %}
 <header class="e-bar">
   <a class="e-back" href="{{ url_for('locales.menu') }}" aria-label="Volver al menú">{{ ico('back', 24) }}</a>
@@ -22,18 +22,24 @@
     <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
     <div class="l-box">
       {{ c.responsable(responsables, responsable_sel) }}
-      <span class="e-sub">{{ evaluados }} de {{ trabajadores|length }} evaluados {{ 'hoy' if fecha == hoy else 'ese día' }}. Marca a quienes están en el turno: todo parte en «cumple»; toca lo que no cumple.</span>
+      <span class="e-sub">{{ evaluados }} de {{ n_lista }} evaluados {{ 'hoy' if fecha == hoy else 'ese día' }}. Marca a quienes están en el turno: todo parte en «cumple»; toca lo que no cumple.</span>
       {% if trabajadores %}<button type="button" class="e-btn line" data-todos>{{ ico('check', 20) }} Marcar a todos los pendientes</button>{% endif %}
     </div>
 
     <div id="lista" style="display:flex; flex-direction:column; gap:8px">
     {% for t in trabajadores %}
     {% set marcado = form.get('ev_' ~ t.id) %}
+    {% if t.fuera %}
+    <div class="l-item l-hecho" style="opacity:.6">
+      <div class="l-pres"><span class="l-pres-box" aria-hidden="true"></span><b>{{ t.nombre }}</b>
+        <span class="l-tag arm">{{ 'hoy' if fecha == hoy else 'ese día' }} en {{ t.fuera }}</span></div>
+    </div>
+    {% else %}
     <div class="l-item {{ 'l-hecho' if t.hoy }}" data-trab>
       <label class="l-pres">
         <input type="checkbox" name="ev_{{ t.id }}" value="1" {% if marcado %}checked{% endif %} {% if not t.hoy %}data-pendiente{% endif %}>
         <span class="l-pres-box" aria-hidden="true"></span>
-        <b>{{ t.nombre }}</b>
+        <b>{{ t.nombre }}{% if t.visita %} <small class="l-tag ruta" title="Llamado por el día">apoyo de {{ t.origen }}</small>{% endif %}</b>
         {% if t.hoy %}
           <span class="l-tag {{ 'mal' if t.malos_hoy else 'ok' }}">{{ t.hoy.registrado_at.strftime('%H:%M') }} · {{ (t.malos_hoy|length ~ ' no cumple') if t.malos_hoy else 'cumple' }}</span>
         {% endif %}
@@ -50,12 +56,35 @@
         <input type="text" name="obs_{{ t.id }}" class="l-in" maxlength="250" placeholder="Acción correctiva / observación"
                value="{{ form.get('obs_' ~ t.id, '') if form else ((t.hoy.obs or '') if t.hoy else '') }}" data-obs-pers>
       </div>
+      {% if t.visita and not t.hoy %}
+      <button type="submit" form="soltar-{{ t.id }}" class="l-mini" style="align-self:flex-start">Quitar de {{ 'hoy' if fecha == hoy else 'ese día' }}</button>
+      {% endif %}
     </div>
+    {% endif %}
     {% else %}
     <div class="e-empty">Aún no hay trabajadores en la lista de este local. Agrégalos abajo.</div>
     {% endfor %}
     </div>
   </form>
+
+  {% for t in trabajadores if t.visita and not t.hoy %}
+  <form method="post" id="soltar-{{ t.id }}" hidden><input type="hidden" name="accion" value="soltar"><input type="hidden" name="trabajador_id" value="{{ t.id }}"><input type="hidden" name="fecha" value="{{ fecha.isoformat() }}"></form>
+  {% endfor %}
+
+  {% if otras %}
+  <form method="post" class="l-box">
+    <input type="hidden" name="accion" value="llamar"><input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
+    <span class="l-lbl-t">¿Vino alguien de otra sucursal? Llámalo solo por {{ 'hoy' if fecha == hoy else 'ese día' }}</span>
+    <div style="display:flex; gap:8px">
+      <select name="trabajador_id" class="l-in" required style="flex:1">
+        <option value="">Elegir trabajador…</option>
+        {% for g in otras|groupby('origen') %}<optgroup label="{{ g.grouper }}">{% for t in g.list %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}</optgroup>{% endfor %}
+      </select>
+      <button class="e-btn line" style="width:auto">Llamar</button>
+    </div>
+    <small class="e-sub">Queda en tu lista solo ese día; al día siguiente vuelve a su sucursal.</small>
+  </form>
+  {% endif %}
 
   <form method="post" class="l-box" style="flex-direction:row; align-items:center">
     <input type="hidden" name="accion" value="nuevo"><input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">

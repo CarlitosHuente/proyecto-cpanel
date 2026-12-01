@@ -86,7 +86,7 @@ textarea.l-in { height: auto; min-height: 64px; padding: 10px 12px; font-family:
 .l-hist-row .l-hist-top b { flex: 1; }
 .l-hist-row small { color: var(--muted); font-size: 12px; }
 .l-hist-row form { margin: 0; }
-.l-hist-row .l-mini { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid #D0D5DD; background: #fff; font-size: 12px; font-weight: 700; color: var(--muted); }
+.l-mini, .l-hist-row .l-mini { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid #D0D5DD; background: #fff; font-size: 12px; font-weight: 700; color: var(--muted); }
 .l-tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; background: var(--pend-soft); color: var(--pend-ink); }
 .l-tag.ok { background: var(--ok-soft); color: var(--ok-ink); }
 .l-tag.mal { background: #FDECEC; color: #A11B1B; }
@@ -120,3 +120,4 @@ details.l-hist-det summary { cursor: pointer; font-size: 13px; color: var(--link
 .l-pers-fila.excl { opacity: .5; text-decoration: line-through; }
 .l-hist-det > summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .l-mover { height: 30px; border: 1px solid #D0D5DD; border-radius: 15px; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--muted); background: #fff; max-width: 130px; }
+.l-tag.ruta { background: var(--ruta-soft); color: var(--ruta-ink); font-size: 11px; }

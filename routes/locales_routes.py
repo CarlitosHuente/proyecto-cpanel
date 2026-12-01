@@ -635,6 +635,18 @@ def personal():
                     else:
                         flash("Escribe el nombre del trabajador.", "warning")
                     return redirect(volver + "#lista")
+                if request.form.get("accion") == "llamar":
+                    nombre = PE.llamar(conn, sid, fecha, request.form.get("trabajador_id", type=int) or 0, _usuario())
+                    if nombre:
+                        flash(f"«{nombre}» agregado {'hoy' if fecha == hoy else 'ese día'} como apoyo. Mañana vuelve a su sucursal.", "success")
+                    else:
+                        flash("Elige a quién llamar.", "warning")
+                    return redirect(volver + "#lista")
+                if request.form.get("accion") == "soltar":
+                    ok_ = PE.soltar(conn, sid, fecha, request.form.get("trabajador_id", type=int) or 0)
+                    flash("Quitado del día." if ok_ else "Ya fue evaluado aquí: no se puede quitar (jefatura puede excluir el registro).",
+                          "success" if ok_ else "warning")
+                    return redirect(volver + "#lista")
                 if request.form.get("accion") == "estado" and _puede_config():
                     PE.cambiar_estado_trabajador(conn, sid, request.form.get("id", type=int))
                     return redirect(volver + "#lista")
@@ -651,16 +663,26 @@ def personal():
                 flash(msg + (" Ojo: " + " ".join(avisos) if avisos else ""), "warning" if avisos else "success")
                 return redirect(url_for("locales.menu"))
             lista = PE.trabajadores(cur, sid, solo_activos=False)
+            de_visita = PE.visitas(cur, sid, fecha)
+            fuera_hoy = PE.prestados(cur, sid, fecha)
+            otras = PE.disponibles_otras(cur, sid, fecha)
             hechas = PE.evaluaciones_dia(cur, sid, fecha)
             historial = PE.ultimos(cur, sid, 7)
             responsables = L.responsables(cur, sid)
+            ya = {r["nombre"].lower() for r in responsables}
+            if de_visita:
+                cur.execute(f"""SELECT DISTINCT r.nombre FROM loc_responsable r JOIN loc_trabajador t
+                                ON t.sucursal_id = r.sucursal_id AND t.nombre = r.nombre AND r.activo = 1
+                                WHERE t.id IN ({','.join(['%s'] * len(de_visita))})""", [v["id"] for v in de_visita])
+                responsables = responsables + [{"nombre": r["nombre"]} for r in cur.fetchall() or [] if r["nombre"].lower() not in ya]
             nombre_suc = L.nombre_sucursal(cur, sid)
     finally:
         conn.close()
     previo = session.pop("loc_borrador_mod", None)
     form = previo["form"] if previo and previo.get("mod") == "personal" else {}
-    activos = [t for t in lista if t["activo"]]
+    activos = [t for t in lista if t["activo"]] + de_visita
     for t in activos:
+        t["fuera"] = fuera_hoy.get(t["id"])
         t["hoy"] = hechas.get(t["nombre"].strip().lower())
         t["malos_hoy"] = PE.incumplimientos(t["hoy"]) if t["hoy"] else []
     dias = []
@@ -673,7 +695,8 @@ def personal():
         "locales/personal.html", sucursal=nombre_suc, opciones=opciones, fecha=fecha, hoy=hoy, trabajadores=activos,
         inactivos=[t for t in lista if not t["activo"]], criterios=PE.CRITERIOS, dias=dias, form=form,
         responsables=responsables, responsable_sel=responsable_sel, puede_config=_puede_config(),
-        evaluados=sum(1 for t in activos if t["hoy"]),
+        evaluados=sum(1 for t in activos if t["hoy"]), otras=otras,
+        n_lista=sum(1 for t in activos if not t["fuera"]),
     )
 
 

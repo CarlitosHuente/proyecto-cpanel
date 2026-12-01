@@ -26,6 +26,7 @@
         <td class="text-center">
           <span class="la-chip {{ 'la-ok' if f.personal_total and f.personal_hoy >= f.personal_total else ('la-arm' if f.personal_hoy else 'la-mal') }}">{{ f.personal_hoy }}/{{ f.personal_total }}</span>
           {% if f.personal_nc %}<div class="la-muted text-danger">{{ f.personal_nc }} no cumple</div>{% endif %}
+          {% if f.apoyos %}<div class="la-muted">{{ f.apoyos }} de apoyo</div>{% endif %}
         </td>
         <td class="text-center">{% if f.turno_hoy %}<span class="la-chip la-ok">hoy {{ f.turno_ultimo.strftime('%H:%M') }}</span>{% elif f.turno_ultimo %}<span class="la-chip la-arm">{{ f.turno_ultimo.strftime('%d/%m') }}</span>{% else %}<span class="la-chip la-gris">nunca</span>{% endif %}</td>
         <td class="text-center">{% if f.aceite_dias is none %}<span class="la-chip la-gris">sin registro</span>{% else %}<span class="la-chip {{ 'la-ok' if f.aceite_dias < 7 else ('la-arm' if f.aceite_dias < 14 else 'la-mal') }}">hace {{ f.aceite_dias }} d</span>{% endif %}</td>

@@ -59,6 +59,18 @@ DDL = (
         KEY idx_lpe_suc_fecha (sucursal_id, fecha)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
+    """
+    CREATE TABLE IF NOT EXISTS loc_personal_visita (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        sucursal_id INT NOT NULL,
+        fecha DATE NOT NULL,
+        trabajador_id INT NOT NULL,
+        creado_por VARCHAR(190) NULL,
+        creado_at DATETIME NOT NULL,
+        UNIQUE KEY uq_lpv (sucursal_id, fecha, trabajador_id),
+        KEY idx_lpv_trab (trabajador_id, fecha)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
 )
 
 _ok = False
@@ -161,6 +173,7 @@ def guardar_dia(conn, sucursal_id: int, fecha: date, form: dict, responsable: st
         errores.append("Elige el responsable.")
     with conn.cursor() as cur:
         lista = {t["id"]: t for t in trabajadores(cur, sucursal_id, solo_activos=False)}
+        lista.update({t["id"]: t for t in visitas(cur, sucursal_id, fecha)})
     elegidos = []
     for clave in form:
         if clave.startswith("ev_"):
@@ -238,5 +251,75 @@ def mover(conn, tabla: str, registro_id: int, sucursal_actual: int, sucursal_nue
             cur.execute(f"UPDATE {tabla} SET activo = 0 WHERE id = %s", (registro_id,))
         else:
             cur.execute(f"UPDATE {tabla} SET sucursal_id = %s, activo = 1 WHERE id = %s", (sucursal_nueva, registro_id))
+    conn.commit()
+    return True
+
+
+# --------------------------------------------------------------------------- apoyo de otra sucursal (por el día)
+
+
+def visitas(cur, sucursal_id: int, fecha: date) -> List[dict]:
+    """Trabajadores de otras sucursales llamados a esta sucursal ese día."""
+    cur.execute(
+        """SELECT t.id, t.nombre, t.activo, v.id AS visita_id, s.nombre_sucursal AS origen
+           FROM loc_personal_visita v JOIN loc_trabajador t ON t.id = v.trabajador_id
+           JOIN Sucursales s ON s.sucursal_id = t.sucursal_id
+           WHERE v.sucursal_id = %s AND v.fecha = %s ORDER BY t.nombre""",
+        (sucursal_id, fecha),
+    )
+    return [dict(r, visita=True) for r in cur.fetchall() or []]
+
+
+def prestados(cur, sucursal_id: int, fecha: date) -> Dict[int, str]:
+    """{trabajador_id: sucursal donde está ese día} para los de esta sucursal que fueron llamados."""
+    cur.execute(
+        """SELECT v.trabajador_id, s.nombre_sucursal FROM loc_personal_visita v
+           JOIN loc_trabajador t ON t.id = v.trabajador_id AND t.sucursal_id = %s
+           JOIN Sucursales s ON s.sucursal_id = v.sucursal_id WHERE v.fecha = %s""",
+        (sucursal_id, fecha),
+    )
+    return {r["trabajador_id"]: r["nombre_sucursal"] for r in cur.fetchall() or []}
+
+
+def disponibles_otras(cur, sucursal_id: int, fecha: date) -> List[dict]:
+    """Trabajadores activos de las demás sucursales que se pueden llamar ese día."""
+    cur.execute(
+        """SELECT t.id, t.nombre, s.nombre_sucursal AS origen FROM loc_trabajador t
+           JOIN Sucursales s ON s.sucursal_id = t.sucursal_id
+           WHERE t.activo = 1 AND t.sucursal_id <> %s
+             AND NOT EXISTS (SELECT 1 FROM loc_personal_visita v WHERE v.trabajador_id = t.id AND v.fecha = %s)
+           ORDER BY s.nombre_sucursal, t.nombre""",
+        (sucursal_id, fecha),
+    )
+    return list(cur.fetchall() or [])
+
+
+def llamar(conn, sucursal_id: int, fecha: date, trabajador_id: int, usuario: str) -> Optional[str]:
+    """Agrega por ese día a un trabajador de otra sucursal. Devuelve su nombre o None."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT nombre, sucursal_id FROM loc_trabajador WHERE id = %s AND activo = 1", (trabajador_id,))
+        t = cur.fetchone()
+        if not t or t["sucursal_id"] == sucursal_id:
+            return None
+        # Si ya estaba llamado en otra sucursal ese día, se mueve aquí (está en un solo lugar).
+        cur.execute("DELETE FROM loc_personal_visita WHERE trabajador_id = %s AND fecha = %s", (trabajador_id, fecha))
+        cur.execute(
+            """INSERT INTO loc_personal_visita (sucursal_id, fecha, trabajador_id, creado_por, creado_at)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (sucursal_id, fecha, trabajador_id, usuario, datetime.now()),
+        )
+    conn.commit()
+    return t["nombre"]
+
+
+def soltar(conn, sucursal_id: int, fecha: date, trabajador_id: int) -> bool:
+    """Quita el llamado del día (si aún no fue evaluado aquí)."""
+    with conn.cursor() as cur:
+        cur.execute("""SELECT 1 FROM loc_personal WHERE sucursal_id = %s AND fecha = %s AND trabajador_id = %s
+                       AND dudoso = 0""", (sucursal_id, fecha, trabajador_id))
+        if cur.fetchone():
+            return False
+        cur.execute("DELETE FROM loc_personal_visita WHERE sucursal_id = %s AND fecha = %s AND trabajador_id = %s",
+                    (sucursal_id, fecha, trabajador_id))
     conn.commit()
     return True
