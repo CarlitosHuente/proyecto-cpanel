@@ -88,7 +88,7 @@ function reemplazarMayor(base64str) {
 }
 
 /** Subcarpetas de "contabilidad" a las que la web puede escribir (además de respaldoimagenes). */
-var CARPETAS_PERMITIDAS = { despachos: true };
+var CARPETAS_PERMITIDAS = { despachos: true, locales: true };
 
 /** Solo agrega archivos; no borra mayor ni otros respaldos. */
 function guardarEnRespaldoImagenes(data) {
@@ -118,7 +118,7 @@ function guardarEnRespaldoImagenes(data) {
   );
   var file = dest.createFile(blob);
   if (!carpeta) {
-    // respaldoimagenes: enlace público (lo usan FxR / visor contable). despachos: privado.
+    // respaldoimagenes: enlace público (lo usan FxR / visor contable). despachos y locales: privado.
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   }
   return ContentService.createTextOutput("OK:" + file.getUrl());
