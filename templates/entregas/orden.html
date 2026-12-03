@@ -167,9 +167,10 @@
     <div class="e-grab"></div>
     <div>
       <h3 id="t-nota">No se pudo entregar</h3>
-      <div class="e-sub">Queda anotado en la orden; el estado no cambia.</div>
+      <div class="e-sub">Queda anotado en la orden.</div>
     </div>
     <textarea name="obs" rows="3" maxlength="500" required placeholder="Ej.: no había nadie, dirección incorrecta, reagendar…"></textarea>
+    <label class="e-check"><input type="checkbox" name="sin_contacto" value="1"> Cliente no ubicado / no responde: pasar a <b>Sin contacto</b> (sale de la lista)</label>
     <div class="e-err" data-error hidden></div>
     <div style="display:flex; flex-direction:column; gap:8px">
       <button type="submit" class="e-btn dark big">Guardar nota</button>

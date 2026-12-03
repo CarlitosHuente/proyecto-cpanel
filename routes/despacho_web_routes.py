@@ -65,6 +65,7 @@ from utils.despacho_web_pdf_parser import parse_factura_pdf_bytes
 from utils.despacho_web_pdf_split import dividir_pdf_por_paginas
 from utils.despacho_web_service import (
     ESTADOS_ORDEN,
+    ESTADO_SIN_CONTACTO,
     TRANSPORTES,
     OrdenDuplicadaError,
     actualizar_orden,
@@ -133,6 +134,7 @@ def index():
         with conn.cursor() as cur:
             ordenes = listar_ordenes_index_inbox(cur, comuna=comuna_filtro or None)
             total_inbox = contar_ordenes_index_inbox(cur, comuna=comuna_filtro or None)
+            total_sin_contacto = contar_ordenes(cur, estado=ESTADO_SIN_CONTACTO)
     finally:
         conn.close()
     return render_template(
@@ -140,6 +142,8 @@ def index():
         ordenes=ordenes,
         comuna_filtro=comuna_filtro,
         total_inbox=total_inbox,
+        total_sin_contacto=total_sin_contacto,
+        estado_sin_contacto=ESTADO_SIN_CONTACTO,
         max_pdfs=MAX_PDFS,
         max_paginas_masivo=MAX_PAGINAS_MASIVO,
         woo_configurado=woo_settings()["configurado"],

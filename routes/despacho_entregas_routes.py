@@ -208,12 +208,22 @@ def subir_fotos(n_orden):
 def nota(n_orden):
     detalle_url = url_for("entregas.orden", n_orden=n_orden)
     conn = _conn()
+    obs = (request.form.get("obs") or "").strip()
+    sin_contacto = request.form.get("sin_contacto") == "1"
     try:
-        svc.registrar_nota(conn, n_orden, _usuario(), request.form.get("obs") or "")
+        if sin_contacto:
+            if not obs:
+                raise ValueError("Escribe qué pasó.")
+            svc.cambiar_estado(conn, n_orden, svc.ESTADO_SIN_CONTACTO, _usuario(), obs)
+        else:
+            svc.registrar_nota(conn, n_orden, _usuario(), obs)
     except ValueError as e:
         return _responder_error(str(e), detalle_url)
     finally:
         conn.close()
+    if sin_contacto:
+        flash(f"Orden N° {n_orden}: Sin contacto. Sale de la lista; la oficina la revisa.", "success")
+        return redirect(url_for("entregas.lista"))
     flash("Nota guardada. La orden sigue en su estado actual.", "success")
     return redirect(detalle_url)
 

@@ -133,7 +133,11 @@
 
     <div class="card bg-dark border-secondary">
         <div class="card-header border-secondary d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span class="text-white">Pendientes y Retiro Costanera ({{ total_inbox }})</span>
+            <span class="text-white">Pendientes y Retiro Costanera ({{ total_inbox }})
+                {% if total_sin_contacto %}
+                <a href="{{ url_for('despacho_web.ordenes', estado=estado_sin_contacto) }}" class="ms-2 small link-warning" title="Cliente no ubicado o no responde; no cuentan como pendientes">· {{ total_sin_contacto }} sin contacto</a>
+                {% endif %}
+            </span>
             <form method="get" class="d-flex gap-2">
                 <input type="text" name="comuna" class="form-control form-control-sm bg-black text-white border-secondary" placeholder="Filtrar comuna…" value="{{ comuna_filtro }}">
                 <button type="submit" class="btn btn-sm btn-outline-light">Filtrar</button>

@@ -74,9 +74,13 @@ ESTADOS_ORDEN = (
     "Retiro Costanera",
     "Armado",
     "En Ruta",
+    "Sin contacto",
     "Entregada",
     "Anulado",
 )
+# Cliente no ubicado / no responde / no retira: sale de pendientes y rutas sin anularse.
+# Se devuelve a Pendiente desde la edición de la orden si el cliente aparece.
+ESTADO_SIN_CONTACTO = "Sin contacto"
 ESTADOS_INDEX_INBOX = ("Pendiente", "Retiro Costanera")
 ESTADO_RETIRO_COSTANERA = "Retiro Costanera"
 TRANSPORTES = ("", "Cristobal", "Matias")

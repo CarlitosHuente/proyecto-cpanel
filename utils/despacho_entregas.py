@@ -28,7 +28,9 @@ FOTOS_ROOT = os.path.join(BASE_DIR, "uploads", "despacho_web", "entregas")
 
 # Estados que el repartidor puede marcar desde el celular (Anulado / Retiro Costanera quedan
 # para la oficina en DespachoWeb).
-ESTADOS_OPERATIVOS = ("Pendiente", "Armado", "En Ruta", "Entregada")
+ESTADOS_OPERATIVOS = ("Pendiente", "Armado", "En Ruta", "Entregada", "Sin contacto")
+# Cliente no ubicado / no responde: sale de «por entregar» sin anularse.
+ESTADO_SIN_CONTACTO = "Sin contacto"
 ESTADOS_POR_ENTREGAR = ("En Ruta", "Armado", "Pendiente", "Retiro Costanera")  # orden en que se muestran
 
 # Siguiente paso natural según el estado actual (botón principal de cada tarjeta).

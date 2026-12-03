@@ -287,6 +287,14 @@ Celular normalizado `+569…`. Impresión operacional: `…/ordenes/<n>/imprimir
 Dependencias: `pdfplumber`, `pypdf`, `requests` (ORS).  
 **Archivos:** `routes/despacho_web_routes.py`, `utils/despacho_web_*.py`, `templates/despacho_web/*`, `static/js/despacho_web_validar.js`, `static/js/despacho_web_ruta.js`.
 
+### Estado «Sin contacto»
+
+Para pedidos que se intentaron entregar y el cliente no está, no responde o no retira. **No es anulación**: el pedido sigue vigente.
+- Sale de la bandeja de Pendientes, de Armar ruta y de la lista del repartidor (no cuenta como pendiente).
+- En `/despacho-web` aparece «· N sin contacto» junto a la bandeja, con enlace a Administrar órdenes filtrado.
+- Se marca desde la edición de la orden (oficina) o desde el celular: «No se entregó…» + casilla «pasar a Sin contacto» (exige escribir qué pasó; queda en el historial).
+- Si el cliente aparece, se devuelve a Pendiente desde la edición de la orden.
+
 ### Importar desde la tienda web (WooCommerce)
 
 **Acción:** `POST /despacho-web/importar-tienda` (campo `desde`, máx. 120 días atrás; por defecto últimos 7 días). Bajo demanda, sin cron.

@@ -70,6 +70,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .e-badge.Entregada { background: var(--ok-soft); color: var(--ok-ink); }
 .e-badge.Anulado { background: #FDECEC; color: #8A1C1C; }
 .e-badge.Retiro-Costanera { background: #EFE9FF; color: #4B2C9A; }
+.e-badge.Sin-contacto { background: #FFF4D6; color: #7A4B00; }
+.e-check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.35; }
+.e-check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 
 .e-actions { display: flex; gap: 8px; }
 .e-icon-btn { width: 52px; height: 52px; flex: none; border-radius: 14px; border: 1px solid #D0D5DD; background: #fff;

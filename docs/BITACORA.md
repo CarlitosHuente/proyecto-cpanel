@@ -8,6 +8,10 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-03 — DespachoWeb: estado «Sin contacto»
+
+- Nuevo estado para pedidos con cliente no ubicado / sin respuesta: deja de contar como pendiente sin anularse. Oficina lo marca en la edición; el repartidor desde «No se entregó…» con una casilla. Contador con enlace en la bandeja. Sin SQL (la columna estado es texto).
+
 ## 2026-12-01 — DespachoWeb: importar pedidos directo desde la tienda web
 
 - Botón «Importar pedidos web» en `/despacho-web`: trae por API WooCommerce (clave de solo lectura) los pedidos pagados desde una fecha y guarda los que falten. Ya no hace falta bajar ni subir PDF; la carga por PDF sigue disponible.
