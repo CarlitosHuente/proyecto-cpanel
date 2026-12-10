@@ -210,8 +210,10 @@ def _datos(empresa: str = "comercial"):
 
     if empresa == "agricola":
         df = obtener_datos("agricola", copiar=False)
-        if df is not None and not df.empty and "FAMILIA" in df.columns:
-            df = df.assign(FAMILIA=df["FAMILIA"].fillna("(sin familia)"))
+        if df is not None and not df.empty:
+            df = df[df["FECHA"] >= pd.Timestamp("2000-01-01")]  # hay filas con fecha vacía (1970)
+            if "FAMILIA" in df.columns:
+                df = df.assign(FAMILIA=df["FAMILIA"].fillna("(sin familia)"))
         return df, None
     return obtener_datos("comercial", copiar=False), obtener_boletas_comercial()
 
