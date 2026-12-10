@@ -644,7 +644,7 @@ El archivo queda en `uploads/reporteria/reporte_<id>.pdf`. El periodo en curso s
 | Pieza | Archivo |
 |-------|---------|
 | Rutas | `routes/consultas_routes.py` → `/consultas/`, `POST /consultas/preguntar`, `GET /consultas/<id>` |
-| Herramientas de datos | `utils/consultas_datos.py` (`catalogo`, `ventas`, `comparar_periodos`, `ticket_promedio`) |
+| Herramientas de datos | `utils/consultas_datos.py` (`catalogo`, `ventas`, `comparar_periodos`, `ticket_promedio`, `ventas_por_horario`, `promociones`); `empresa=comercial\|agricola` en ventas/comparar/catálogo; horario y promos reutilizan `services/ventas_horario_service.py` y `services/promos_vs_individual_service.py` (máx. 400 días) |
 | Conversación con Claude | `utils/consultas_ia.py` (API Messages con tool use; modo simulación) |
 | Historial y gasto | `utils/consultas_db.py` → tabla `consultas_ia` (se crea sola) |
 | Pantalla | `templates/consultas/index.html`, `static/js/consultas.js` (markdown con marked + DOMPurify) |

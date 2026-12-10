@@ -31,7 +31,7 @@ from utils.consultas_datos import HERRAMIENTAS, catalogo, comparar_periodos, eje
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
 MODELO_DEFAULT = "claude-sonnet-5-5"
-MAX_VUELTAS = 8          # llamadas a herramientas por pregunta
+MAX_VUELTAS = 10         # llamadas a herramientas por pregunta
 MAX_TOKENS_RESPUESTA = 2500
 TIMEOUT_SEG = 120
 
@@ -71,12 +71,20 @@ def costo_usd(modelo: str, uso: Dict[str, int]) -> float:
 
 def _instrucciones(hoy: date, cat: dict) -> str:
     return f"""Eres el analista de ventas de Huentelauquen (empresa chilena de empanadas, quesos y productos).
-Respondes preguntas del directorio sobre las ventas comerciales de las sucursales.
+Respondes preguntas del directorio sobre las ventas de la empresa.
 
 Hoy es {DIAS_ES[hoy.weekday()]} {hoy.isoformat()} (hora de Chile).
 Ventas cargadas desde {cat.get('datos_desde')} hasta {cat.get('datos_hasta')} (último día con datos; lo posterior aún no se sube).
 Sucursales: {', '.join(cat.get('sucursales') or [])}.
 Familias: {', '.join(cat.get('familias') or [])}.
+(Lo anterior es la Comercial. La Agrícola tiene sus propias fechas y familias: usa catalogo con empresa=agricola.)
+
+Qué datos tienes (herramientas):
+- ventas / comparar_periodos: totales, rankings y comparativos por día, semana, mes, año, día de semana, sucursal, familia o producto. Con empresa=agricola, ventas de la Agrícola (canales BOLETAS, FACTURA, TRABAJADOR).
+- comparar_periodos con agrupar_por=semana: evolución semanal de un producto o familia contra el año anterior (como Histórico Productos).
+- ticket_promedio: boletas y ticket promedio (Comercial).
+- ventas_por_horario: venta por hora del día, hora peak, día de semana × hora, sucursal × hora (como Ventas por Horario).
+- promociones: combos vs venta suelta, % de empanadas en promo, ticket con y sin promo (como Promoción vs Individual).
 
 Reglas:
 - Usa SIEMPRE las herramientas para obtener cifras. Nunca inventes ni estimes números que no vengan de ellas.
@@ -86,6 +94,8 @@ Reglas:
 - Si el periodo pedido pasa del último día con datos, adviértelo (puede haber ventas sin cargar).
 - Revisa "dias_con_ventas" (y dias_con_ventas_a / _b al comparar). Si un periodo tiene notoriamente menos días con ventas que el otro o que los días del rango, advierte que pueden faltar archivos por subir y que la variación puede estar distorsionada; si es posible, compara también el promedio diario (neto / días con ventas).
 - Si piden algo que no está en estos datos (costos, márgenes, clientes, stock), dilo con claridad.
+- "Comercial" y "Agrícola" son empresas distintas: no sumes sus ventas salvo que lo pidan, y di siempre de cuál hablas.
+- Para horarios di la hora como rango (ej. 13:00–13:59). Si hay ventas sin hora registrada (sin_hora), menciónalo.
 - Para "qué bajó / qué subió" usa comparar_periodos agrupando por familia y luego por producto si aporta.
 
 Formato de la respuesta (markdown, en español):

@@ -2,9 +2,12 @@
 Consultas IA — herramientas de datos que Claude puede usar.
 
 Claude NO escribe SQL ni ve la base: pide una de estas funciones con parámetros y recibe un
-resultado agregado y acotado (pocas filas). Todas leen la caché de ventas comerciales
-(`obtener_datos("comercial")`, que viene del resumen de ventas: mismas reglas de NETO que el
-dashboard) y las boletas por día (ticket promedio). Solo lectura.
+resultado agregado y acotado (pocas filas). Solo lectura. Fuentes (las mismas de las pantallas):
+- ventas / comparar_periodos / catalogo: caché de ventas (`obtener_datos`) comercial (resumen de
+  ventas, NETO del dashboard) o agrícola (canales BOLETAS / FACTURA / TRABAJADOR).
+- ticket_promedio: boletas por día (resumen).
+- ventas_por_horario: líneas cobradas con hora_pedid (`services/ventas_horario_service`).
+- promociones: combos vs venta suelta (`services/promos_vs_individual_service`).
 
 Montos: NETO en pesos chilenos sin IVA (igual que el dashboard).
 """
@@ -20,12 +23,25 @@ import pandas as pd
 LIMITE_FILAS_MAX = 60
 
 AGRUPACIONES = ["ninguno", "dia", "dia_semana", "semana", "mes", "anio", "sucursal", "familia", "producto"]
+COMPARAR_GRUPOS = ["familia", "producto", "sucursal", "mes", "semana", "dia_semana"]
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 # ---------------------------------------------------------------------------
 # Definición para Claude (JSON Schema)
 # ---------------------------------------------------------------------------
+
+EMPRESAS = ["comercial", "agricola"]
+MAX_DIAS_HORARIO = 400
+
+_EMPRESA = {
+    "type": "string",
+    "enum": EMPRESAS,
+    "description": (
+        "comercial (default) = sucursales/locales de Hacienda Huentelauquen Comercial. "
+        "agricola = Agrícola Hacienda Huentelauquen; sus 'sucursales' son canales: BOLETAS, FACTURA, TRABAJADOR."
+    ),
+}
 
 _FILTROS = {
     "sucursal": {"type": "string", "description": "Nombre de sucursal (ver catalogo). Omitir = todas."},
@@ -38,20 +54,21 @@ HERRAMIENTAS: List[dict] = [
         "name": "catalogo",
         "description": (
             "Devuelve la fecha de hoy, el rango de fechas con ventas cargadas, la lista de sucursales "
-            "y de familias. Úsala primero si no conoces los nombres exactos o las fechas disponibles."
+            "y de familias de la empresa indicada. Úsala si no conoces los nombres exactos o las fechas disponibles."
         ),
-        "input_schema": {"type": "object", "properties": {}},
+        "input_schema": {"type": "object", "properties": {"empresa": _EMPRESA}},
     },
     {
         "name": "ventas",
         "description": (
             "Ventas netas (sin IVA, pesos chilenos) y cantidades en un rango de fechas, con filtros "
             "opcionales y agrupación. Sirve para totales, rankings de productos, evolución por "
-            "día/semana/mes y reparto por sucursal o familia."
+            "día/semana/mes y reparto por sucursal o familia. Para ventas por HORA usa ventas_por_horario."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
+                "empresa": _EMPRESA,
                 "desde": {"type": "string", "description": "Fecha inicial YYYY-MM-DD (incluida)."},
                 "hasta": {"type": "string", "description": "Fecha final YYYY-MM-DD (incluida)."},
                 **_FILTROS,
@@ -68,17 +85,19 @@ HERRAMIENTAS: List[dict] = [
             "Compara ventas netas de dos periodos (A = base/anterior, B = actual) con los mismos filtros, "
             "agrupando por familia, producto, sucursal, mes o día de semana. Devuelve neto A, neto B, "
             "diferencia y variación %. Ideal para '¿qué bajó y cuánto?'. Para comparar 'lo que va del año' "
-            "contra el año pasado usa el MISMO rango de días en ambos años."
+            "contra el año pasado usa el MISMO rango de días en ambos años. agrupar_por=semana compara por "
+            "número de semana ISO (como la pantalla Histórico Productos: producto vs año anterior)."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
+                "empresa": _EMPRESA,
                 "a_desde": {"type": "string", "description": "Periodo A (base) desde YYYY-MM-DD."},
                 "a_hasta": {"type": "string", "description": "Periodo A (base) hasta YYYY-MM-DD."},
                 "b_desde": {"type": "string", "description": "Periodo B (actual) desde YYYY-MM-DD."},
                 "b_hasta": {"type": "string", "description": "Periodo B (actual) hasta YYYY-MM-DD."},
                 **_FILTROS,
-                "agrupar_por": {"type": "string", "enum": ["familia", "producto", "sucursal", "mes", "dia_semana"], "description": "Default familia."},
+                "agrupar_por": {"type": "string", "enum": COMPARAR_GRUPOS, "description": "Default familia. mes y semana comparan por número de mes/semana aunque los años sean distintos."},
                 "orden": {"type": "string", "enum": ["caida", "alza", "neto"], "description": "caida = mayores bajas primero (default); alza = mayores subidas; neto = mayor venta B."},
                 "limite": {"type": "integer", "description": f"Máximo de filas (default 25, máx {LIMITE_FILAS_MAX})."},
             },
@@ -99,6 +118,48 @@ HERRAMIENTAS: List[dict] = [
                 "sucursal": _FILTROS["sucursal"],
                 "familia": _FILTROS["familia"],
                 "agrupar_por": {"type": "string", "enum": ["ninguno", "sucursal", "mes", "semana", "dia_semana"], "description": "Default ninguno."},
+            },
+            "required": ["desde", "hasta"],
+        },
+    },
+    {
+        "name": "ventas_por_horario",
+        "description": (
+            "Ventas por HORA del pedido (hora_pedid de cada boleta), igual que la pantalla 'Ventas por Horario': "
+            "neto, boletas, cantidad, ticket promedio y % por hora, hora peak y, si se pide, cruce día de "
+            "semana × hora o sucursal × hora. Filtros: empresa, sucursal, familia, producto. "
+            f"Rango máximo {MAX_DIAS_HORARIO} días (lee las líneas de venta, no el resumen)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "empresa": _EMPRESA,
+                "desde": {"type": "string", "description": "YYYY-MM-DD"},
+                "hasta": {"type": "string", "description": "YYYY-MM-DD"},
+                **_FILTROS,
+                "detalle": {
+                    "type": "string",
+                    "enum": ["hora", "dia_semana_hora", "sucursal_hora"],
+                    "description": "hora (default) = 24 filas; dia_semana_hora = neto por día de semana y hora; sucursal_hora = neto por sucursal y hora.",
+                },
+            },
+            "required": ["desde", "hasta"],
+        },
+    },
+    {
+        "name": "promociones",
+        "description": (
+            "Promoción vs venta individual (pantalla 'Promoción vs Individual', solo comercial): packs/combos "
+            "vendidos, neto en combos, % de boletas con promo, ticket con y sin promo, por categoría "
+            "(Empanadas, Néctar, Bebidas, Helados) unidades en promo vs sueltas y precio efectivo, y ranking de combos."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "desde": {"type": "string", "description": "YYYY-MM-DD"},
+                "hasta": {"type": "string", "description": "YYYY-MM-DD"},
+                "sucursal": _FILTROS["sucursal"],
+                "limite": {"type": "integer", "description": "Máximo de combos en el ranking (default 15)."},
             },
             "required": ["desde", "hasta"],
         },
@@ -135,9 +196,23 @@ def _limite(v: Any, defecto: int) -> int:
     return max(1, min(n, LIMITE_FILAS_MAX))
 
 
-def _datos():
+def _empresa(v: Any) -> str:
+    e = _fold(v or "comercial")
+    if e.startswith("agri"):
+        return "agricola"
+    if e.startswith("comer") or not e:
+        return "comercial"
+    raise ErrorHerramienta(f"empresa debe ser una de {EMPRESAS}.")
+
+
+def _datos(empresa: str = "comercial"):
     from utils.sheet_cache import obtener_boletas_comercial, obtener_datos
 
+    if empresa == "agricola":
+        df = obtener_datos("agricola", copiar=False)
+        if df is not None and not df.empty and "FAMILIA" in df.columns:
+            df = df.assign(FAMILIA=df["FAMILIA"].fillna("(sin familia)"))
+        return df, None
     return obtener_datos("comercial", copiar=False), obtener_boletas_comercial()
 
 
@@ -218,12 +293,14 @@ def _texto_filtro(desde, hasta, suc, fam, prod) -> Dict[str, Any]:
 # Herramientas
 # ---------------------------------------------------------------------------
 
-def catalogo(hoy: Optional[date] = None) -> dict:
-    df, _ = _datos()
+def catalogo(hoy: Optional[date] = None, empresa=None) -> dict:
+    emp = _empresa(empresa)
+    df, _ = _datos(emp)
     hoy = hoy or datetime.now().date()
-    if df.empty:
-        return {"hoy": hoy.isoformat(), "datos_desde": None, "datos_hasta": None, "sucursales": [], "familias": []}
+    if df is None or df.empty:
+        return {"empresa": emp, "hoy": hoy.isoformat(), "datos_desde": None, "datos_hasta": None, "sucursales": [], "familias": []}
     return {
+        "empresa": emp,
         "hoy": hoy.isoformat(),
         "hoy_dia_semana": DIAS[hoy.weekday()],
         "datos_desde": df["FECHA"].min().strftime("%Y-%m-%d"),
@@ -234,8 +311,10 @@ def catalogo(hoy: Optional[date] = None) -> dict:
     }
 
 
-def ventas(desde, hasta, sucursal=None, familia=None, producto=None, agrupar_por="ninguno", orden="neto", limite=30) -> dict:
-    df, _ = _datos()
+def ventas(desde, hasta, sucursal=None, familia=None, producto=None, agrupar_por="ninguno", orden="neto", limite=30,
+           empresa=None) -> dict:
+    emp = _empresa(empresa)
+    df, _ = _datos(emp)
     d0, d1 = _fecha(desde, "desde"), _fecha(hasta, "hasta")
     if d1 < d0:
         raise ErrorHerramienta("'hasta' es anterior a 'desde'.")
@@ -246,6 +325,7 @@ def ventas(desde, hasta, sucursal=None, familia=None, producto=None, agrupar_por
     d = _filtrar(df, d0, d1, suc, fam, producto)
     total_neto = float(d["NETO"].sum())
     out = {
+        "empresa": emp,
         "filtro": _texto_filtro(d0, d1, suc, fam, producto),
         "total_neto": _pesos(total_neto),
         "total_cantidad": round(float(d["CANTIDAD"].sum()), 2),
@@ -279,13 +359,14 @@ def ventas(desde, hasta, sucursal=None, familia=None, producto=None, agrupar_por
 
 
 def comparar_periodos(a_desde, a_hasta, b_desde, b_hasta, sucursal=None, familia=None, producto=None,
-                      agrupar_por="familia", orden="caida", limite=25) -> dict:
-    df, _ = _datos()
+                      agrupar_por="familia", orden="caida", limite=25, empresa=None) -> dict:
+    emp = _empresa(empresa)
+    df, _ = _datos(emp)
     a0, a1 = _fecha(a_desde, "a_desde"), _fecha(a_hasta, "a_hasta")
     b0, b1 = _fecha(b_desde, "b_desde"), _fecha(b_hasta, "b_hasta")
     agrupar_por = agrupar_por or "familia"
-    if agrupar_por not in ("familia", "producto", "sucursal", "mes", "dia_semana"):
-        raise ErrorHerramienta("agrupar_por debe ser familia, producto, sucursal, mes o dia_semana.")
+    if agrupar_por not in COMPARAR_GRUPOS:
+        raise ErrorHerramienta(f"agrupar_por debe ser uno de {COMPARAR_GRUPOS}.")
     suc, fam = _resolver_filtros(df, sucursal, familia)
     da = _filtrar(df, a0, a1, suc, fam, producto)
     db = _filtrar(df, b0, b1, suc, fam, producto)
@@ -296,6 +377,8 @@ def comparar_periodos(a_desde, a_hasta, b_desde, b_hasta, sucursal=None, familia
         clave = _clave_grupo(d, agrupar_por)
         if agrupar_por == "mes":  # comparar mes con mes aunque sean años distintos
             clave = d["FECHA"].dt.month.map(lambda m: f"{m:02d}")
+        elif agrupar_por == "semana":  # semana ISO N de un año vs semana N del otro
+            clave = d["FECHA"].dt.isocalendar()["week"].astype(int).map(lambda w: f"S{w:02d}")
         return d.assign(GRUPO=clave).groupby("GRUPO")[["NETO", "CANTIDAD"]].sum().reset_index()
 
     ga, gb = _agr(da), _agr(db)
@@ -313,7 +396,11 @@ def comparar_periodos(a_desde, a_hasta, b_desde, b_hasta, sucursal=None, familia
     def _var(a, b):
         return round((b - a) / a * 100, 1) if a else None
 
+    if agrupar_por in ("mes", "semana"):  # series de tiempo: orden cronológico y completas (≤ 53 filas)
+        m = m.sort_values("GRUPO")
+        n = LIMITE_FILAS_MAX
     return {
+        "empresa": emp,
         "filtro": {
             "periodo_a": {"desde": a0.strftime("%Y-%m-%d"), "hasta": a1.strftime("%Y-%m-%d")},
             "periodo_b": {"desde": b0.strftime("%Y-%m-%d"), "hasta": b1.strftime("%Y-%m-%d")},
@@ -346,7 +433,7 @@ def comparar_periodos(a_desde, a_hasta, b_desde, b_hasta, sucursal=None, familia
 
 
 def ticket_promedio(desde, hasta, sucursal=None, familia=None, agrupar_por="ninguno") -> dict:
-    df, boletas = _datos()
+    df, boletas = _datos("comercial")
     d0, d1 = _fecha(desde, "desde"), _fecha(hasta, "hasta")
     suc, fam = _resolver_filtros(df, sucursal, familia)
     if boletas is None:
@@ -375,11 +462,129 @@ def ticket_promedio(desde, hasta, sucursal=None, familia=None, agrupar_por="ning
     return out
 
 
+def _rango_horario(desde, hasta):
+    d0, d1 = _fecha(desde, "desde"), _fecha(hasta, "hasta")
+    if d1 < d0:
+        raise ErrorHerramienta("'hasta' es anterior a 'desde'.")
+    if (d1 - d0).days + 1 > MAX_DIAS_HORARIO:
+        raise ErrorHerramienta(
+            f"Rango demasiado largo ({(d1 - d0).days + 1} días); máximo {MAX_DIAS_HORARIO}. Divide la consulta."
+        )
+    return d0, d1
+
+
+def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None, detalle="hora", empresa=None) -> dict:
+    from services.ventas_horario_service import _cargar_lineas
+
+    emp = _empresa(empresa)
+    d0, d1 = _rango_horario(desde, hasta)
+    detalle = detalle or "hora"
+    if detalle not in ("hora", "dia_semana_hora", "sucursal_hora"):
+        raise ErrorHerramienta("detalle debe ser hora, dia_semana_hora o sucursal_hora.")
+    base, _ = _datos(emp)  # solo para validar nombres
+    suc, fam = _resolver_filtros(base, sucursal, familia)
+    df = _cargar_lineas(emp, suc, d0.strftime("%Y-%m-%d"), d1.strftime("%Y-%m-%d"))
+    if not df.empty:
+        if fam:
+            df = df[df["FAMILIA"].astype(str) == fam]
+        if producto:
+            df = df[df["DESCRIPCION"].astype(str).str.contains(producto, case=False, na=False, regex=False)]
+    out: Dict[str, Any] = {"empresa": emp, "filtro": _texto_filtro(d0, d1, suc, fam, producto), "detalle": detalle}
+    if df.empty:
+        out.update({"total_neto": 0, "total_boletas": 0, "filas": [], "nota": "Sin ventas en el filtro."})
+        return out
+
+    bol_col = "N_BOLETA" if "N_BOLETA" in df.columns else None
+
+    def _bol(x):
+        return int(x[bol_col].nunique()) if bol_col else 0
+
+    total = float(df["NETO"].sum())
+    con = df[df["HORA"].notna()].copy()
+    con["HORA"] = con["HORA"].astype(int)
+    sin = df[df["HORA"].isna()]
+    out.update({
+        "total_neto": _pesos(total),
+        "total_boletas": _bol(df),
+        "total_cantidad": round(float(df["CANTIDAD"].sum()), 2),
+        "dias_con_ventas": int(df["FECHA"].nunique()),
+        "sin_hora": {"neto": _pesos(sin["NETO"].sum()), "boletas": _bol(sin)} if not sin.empty else None,
+    })
+    if con.empty:
+        out["filas"] = []
+        return out
+
+    por_h = con.groupby("HORA")
+    filas = []
+    for h, g in por_h:
+        n, b = float(g["NETO"].sum()), _bol(g)
+        filas.append({
+            "hora": f"{h:02d}:00",
+            "neto": _pesos(n),
+            "boletas": b,
+            "cantidad": round(float(g["CANTIDAD"].sum()), 2),
+            "ticket_promedio": int(n / b) if b else 0,
+            "pct_neto": round(n / total * 100, 1) if total else 0.0,
+        })
+    pico = max(filas, key=lambda r: r["neto"])
+    out["hora_peak"] = {"hora": pico["hora"], "neto": pico["neto"], "pct_neto": pico["pct_neto"]}
+    out["por_hora"] = filas
+
+    if detalle == "dia_semana_hora":
+        con["DIA"] = con["FECHA"].dt.weekday
+        piv = con.pivot_table(index="DIA", columns="HORA", values="NETO", aggfunc="sum", fill_value=0)
+        dias_n = con.groupby("DIA")["FECHA"].nunique()
+        out["dia_semana_hora"] = [
+            {
+                "dia": DIAS[int(d)],
+                "dias_en_rango": int(dias_n.get(d, 0)),
+                "neto_por_hora": {f"{int(h):02d}": _pesos(v) for h, v in row.items() if v},
+            }
+            for d, row in piv.iterrows()
+        ]
+        out["nota"] = "neto_por_hora es el total del rango; divide por dias_en_rango para el promedio de un día."
+    elif detalle == "sucursal_hora":
+        piv = con.pivot_table(index="SUCURSAL", columns="HORA", values="NETO", aggfunc="sum", fill_value=0)
+        out["sucursal_hora"] = [
+            {"sucursal": str(sc), "neto_por_hora": {f"{int(h):02d}": _pesos(v) for h, v in row.items() if v}}
+            for sc, row in piv.iterrows()
+        ]
+    return out
+
+
+def promociones(desde, hasta, sucursal=None, limite=15) -> dict:
+    from services.promos_vs_individual_service import calcular_promos_vs_individual
+
+    d0, d1 = _rango_horario(desde, hasta)
+    base, _ = _datos("comercial")
+    suc = _resolver(sucursal, _lista(base["SUCURSAL"]), "Sucursal") if sucursal else None
+    r = calcular_promos_vs_individual(suc or "TODAS", d0.strftime("%Y-%m-%d"), d1.strftime("%Y-%m-%d"))
+    n = _limite(limite, 15)
+    ranking = sorted(r.get("ranking_combos") or [], key=lambda x: -float(x.get("neto") or 0))
+    return {
+        "filtro": _texto_filtro(d0, d1, suc, None, None),
+        "kpis": r.get("kpis"),
+        "por_categoria": r.get("por_categoria"),
+        "ranking_combos": [
+            {k: c.get(k) for k in ("descripcion", "packs", "neto", "pct_mix", "precio_bruto_prom", "unidades")}
+            for c in ranking[:n]
+        ],
+        "combos_omitidos": max(0, len(ranking) - n),
+        "combos_sin_receta": len(r.get("sin_receta") or []),
+        "nota": (
+            "neto_promo = lo cobrado en combos (sin IVA). pct_promo de cada categoría = unidades vendidas dentro "
+            "de combos / total. precio_efectivo_* en pesos brutos por unidad."
+        ),
+    }
+
+
 _FUNCIONES = {
     "catalogo": catalogo,
     "ventas": ventas,
     "comparar_periodos": comparar_periodos,
     "ticket_promedio": ticket_promedio,
+    "ventas_por_horario": ventas_por_horario,
+    "promociones": promociones,
 }
 
 

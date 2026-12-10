@@ -8,6 +8,13 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-10 — Consultas IA: más fuentes de datos
+
+- Nuevas herramientas: **ventas_por_horario** (hora_pedid, hora peak, día de semana × hora, sucursal × hora; mismo servicio que *Ventas por Horario*) y **promociones** (mismo servicio que *Promoción vs Individual*).
+- `ventas`, `comparar_periodos` y `catalogo` aceptan `empresa=agricola` (canales BOLETAS / FACTURA / TRABAJADOR).
+- `comparar_periodos` agrupa por **semana** ISO (semana N vs semana N del otro año, como *Histórico Productos*); mes y semana salen en orden cronológico.
+- Clave de API cargada en producción (`.env`); tope US$30/mes, 40 consultas/día por usuario.
+
 ## 2026-12-03 — DespachoWeb: estado «Sin contacto»
 
 - Nuevo estado para pedidos con cliente no ubicado / sin respuesta: deja de contar como pendiente sin anularse. Oficina lo marca en la edición; el repartidor desde «No se entregó…» con una casilla. Contador con enlace en la bandeja. Sin SQL (la columna estado es texto).
