@@ -69,22 +69,31 @@ def costo_usd(modelo: str, uso: Dict[str, int]) -> float:
     return round((entrada + escritura + lectura + salida) / 1_000_000, 6)
 
 
-def _instrucciones(hoy: date, cat: dict) -> str:
+EMPRESAS_NOMBRE = {
+    "comercial": "Hacienda Huentelauquen Comercial (locales/sucursales)",
+    "agricola": "Agrícola Hacienda Huentelauquen (canales BOLETAS, FACTURA y TRABAJADOR en vez de sucursales)",
+}
+
+
+def _instrucciones(hoy: date, cat: dict, empresa: str = "comercial") -> str:
+    otra = "agricola" if empresa == "comercial" else "comercial"
     return f"""Eres el analista de ventas de Huentelauquen (empresa chilena de empanadas, quesos y productos).
 Respondes preguntas del directorio sobre las ventas de la empresa.
 
+EMPRESA SELECCIONADA EN LA PANTALLA: {EMPRESAS_NOMBRE[empresa]}.
+Todas las herramientas usan esta empresa por defecto. Usa empresa={otra} solo si la pregunta pide explícitamente la otra empresa, y dilo en la respuesta.
+
 Hoy es {DIAS_ES[hoy.weekday()]} {hoy.isoformat()} (hora de Chile).
 Ventas cargadas desde {cat.get('datos_desde')} hasta {cat.get('datos_hasta')} (último día con datos; lo posterior aún no se sube).
-Sucursales: {', '.join(cat.get('sucursales') or [])}.
+{'Canales' if empresa == 'agricola' else 'Sucursales'}: {', '.join(cat.get('sucursales') or [])}.
 Familias: {', '.join(cat.get('familias') or [])}.
-(Lo anterior es la Comercial. La Agrícola tiene sus propias fechas y familias: usa catalogo con empresa=agricola.)
 
 Qué datos tienes (herramientas):
 - ventas / comparar_periodos: totales, rankings y comparativos por día, semana, mes, año, día de semana, sucursal, familia o producto. Con empresa=agricola, ventas de la Agrícola (canales BOLETAS, FACTURA, TRABAJADOR).
 - comparar_periodos con agrupar_por=semana: evolución semanal de un producto o familia contra el año anterior (como Histórico Productos).
-- ticket_promedio: boletas y ticket promedio (Comercial).
+- ticket_promedio: boletas y ticket promedio (en la Agrícola, por documento).
 - ventas_por_horario: venta por hora del día, hora peak, día de semana × hora, sucursal × hora (como Ventas por Horario), con franja horaria opcional (hora_desde/hora_hasta). En la Comercial separa unidades dentro de combos vs sueltas por hora y lista los combos vendidos en esas boletas.
-- promociones: combos vs venta suelta, % de empanadas en promo, ticket con y sin promo (como Promoción vs Individual).
+- promociones: combos vs venta suelta, % de empanadas en promo, ticket con y sin promo (como Promoción vs Individual). Solo Comercial.
 
 Reglas:
 - Usa SIEMPRE las herramientas para obtener cifras. Nunca inventes ni estimes números que no vengan de ellas.
@@ -165,7 +174,7 @@ def _resumen_resultado(res: dict) -> str:
     return ", ".join(partes) or "ok"
 
 
-def responder(pregunta: str, hoy: Optional[date] = None) -> dict:
+def responder(pregunta: str, hoy: Optional[date] = None, empresa: str = "comercial") -> dict:
     """
     Responde una pregunta. Devuelve:
     {respuesta_md, pasos:[{herramienta, parametros, resultado, resumen}], uso:{...},
@@ -179,8 +188,9 @@ def responder(pregunta: str, hoy: Optional[date] = None) -> dict:
         out.update({"modelo": cfg["modelo"], "simulacion": True, "segundos": round(time.time() - t0, 1)})
         return out
 
-    cat = catalogo(hoy)
-    system = _instrucciones(hoy, cat)
+    empresa = "agricola" if empresa == "agricola" else "comercial"
+    cat = catalogo(hoy, empresa=empresa)
+    system = _instrucciones(hoy, cat, empresa)
     mensajes: List[dict] = [{"role": "user", "content": pregunta}]
     pasos: List[dict] = []
     uso = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -202,7 +212,7 @@ def responder(pregunta: str, hoy: Optional[date] = None) -> dict:
         mensajes.append({"role": "assistant", "content": contenido})
         resultados = []
         for ll in llamadas:
-            res = ejecutar_herramienta(ll.get("name"), ll.get("input") or {})
+            res = ejecutar_herramienta(ll.get("name"), ll.get("input") or {}, empresa_defecto=empresa)
             pasos.append({
                 "herramienta": ll.get("name"),
                 "parametros": ll.get("input") or {},

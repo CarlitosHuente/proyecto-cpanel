@@ -39,7 +39,11 @@ RECETAS_PROMO: Dict[str, Dict[str, int]] = {
     "1 EMPANADA + 1 BEBIDA + 1 HELADO": {"Empanadas": 1, "Bebidas": 1, "Helados": 1},
     "PIZZA MAS BEBIDA": {"Pizza": 1, "Bebidas": 1},
     "PIZZA MAS NECTAR": {"Pizza": 1, "Nectar": 1},
+    "PROMO CUMPLE": {"Empanadas": 1, "Nectar": 1},  # regalo de cumpleaños (combo a $1, productos a $0)
 }
+
+# Combos descontinuados que no se analizan (no salen como «sin receta»).
+COMBOS_IGNORADOS = {"PANCAKES JARABE DE PAPAYA"}
 
 CATEGORIAS = ("Empanadas", "Nectar", "Bebidas", "Helados", "Pizza")
 
@@ -280,7 +284,7 @@ def calcular_promos_vs_individual(
                         "con_receta": True,
                     }
                 )
-            else:
+            elif _fold(desc) not in COMBOS_IGNORADOS:
                 sin_receta.append(
                     {"descripcion": desc, "packs": packs, "neto": neto}
                 )

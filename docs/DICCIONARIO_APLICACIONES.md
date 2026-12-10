@@ -644,7 +644,8 @@ El archivo queda en `uploads/reporteria/reporte_<id>.pdf`. El periodo en curso s
 | Pieza | Archivo |
 |-------|---------|
 | Rutas | `routes/consultas_routes.py` → `/consultas/`, `POST /consultas/preguntar`, `GET /consultas/<id>` |
-| Herramientas de datos | `utils/consultas_datos.py` (`catalogo`, `ventas`, `comparar_periodos`, `ticket_promedio`, `ventas_por_horario`, `promociones`); `empresa=comercial\|agricola` en ventas/comparar/catálogo; horario y promos reutilizan `services/ventas_horario_service.py` y `services/promos_vs_individual_service.py` (máx. 400 días) |
+| Herramientas de datos | `utils/consultas_datos.py` (`catalogo`, `ventas`, `comparar_periodos`, `ticket_promedio`, `ventas_por_horario`, `promociones`); `empresa=comercial\|agricola` en ventas/comparar/catálogo; horario y promos reutilizan `services/ventas_horario_service.py` y `services/promos_vs_individual_service.py` (máx. 190 días); horario separa unidades en combo / sueltas por boleta según `RECETAS_PROMO` |
+| Empresa | Botones Comercial / Agrícola en la pantalla → `empresa` en `POST /consultas/preguntar`; empresa por defecto de las herramientas (`ejecutar_herramienta(..., empresa_defecto)`) |
 | Conversación con Claude | `utils/consultas_ia.py` (API Messages con tool use; modo simulación) |
 | Historial y gasto | `utils/consultas_db.py` → tabla `consultas_ia` (se crea sola) |
 | Pantalla | `templates/consultas/index.html`, `static/js/consultas.js` (markdown con marked + DOMPurify) |

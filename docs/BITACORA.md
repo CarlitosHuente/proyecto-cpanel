@@ -8,6 +8,13 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-10 — Consultas IA: selector Comercial / Agrícola
+
+- Botones **Comercial / Agrícola** sobre la caja de pregunta (se recuerda la última elección). La empresa elegida va a las instrucciones de Claude con su catálogo y es la empresa por defecto de todas las herramientas. En el historial las preguntas de la Agrícola llevan el prefijo «[Agrícola]». Ejemplos propios por empresa.
+- `ticket_promedio` con `empresa=agricola` (documentos distintos por canal/mes/semana/día).
+- Receta **PROMO CUMPLE** = 1 empanada + 1 néctar (regalo). PANCAKES JARABE DE PAPAYA se ignora (descontinuado; no sale como «sin receta»).
+- `ventas_por_horario` y `promociones`: máximo **190 días** por consulta (13 meses ≈ 680 MB de RAM y 20 s).
+
 ## 2026-12-10 — Promos: Pizza y combos nuevos; Consultas IA cruza promo con hora
 
 - *Promoción vs Individual*: nueva categoría **Pizza** y recetas para PIZZA MAS BEBIDA, PIZZA MAS NECTAR, 2 EMPANADA + 1 NECTAR + 1 HELADO y 1 EMPANADA + 1 BEBIDA + 1 HELADO (antes salían «Sin receta»). Columna Pizza en el ranking de combos. Cambian las cifras de % en promo de Néctar, Bebidas y Helados en periodos con esos combos.

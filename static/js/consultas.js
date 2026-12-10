@@ -49,6 +49,31 @@
     zona.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function empresaActual() {
+    var r = document.querySelector('input[name="empresa"]:checked');
+    return r ? r.value : "comercial";
+  }
+
+  function aplicarEmpresa() {
+    var emp = empresaActual();
+    try { localStorage.setItem("consultas_empresa", emp); } catch (e) {}
+    document.querySelectorAll(".cia-ejemplo").forEach(function (b) {
+      b.classList.toggle("d-none", (b.dataset.empresa || "comercial") !== emp);
+    });
+    txt.placeholder = emp === "agricola"
+      ? "Ej.: ¿Cuánto vendió la Agrícola el mes pasado por canal?"
+      : "Ej.: Compara Esc.Militar del año pasado con lo que lleva este año y dime qué bajó y cuánto";
+  }
+
+  document.querySelectorAll('input[name="empresa"]').forEach(function (r) {
+    r.addEventListener("change", aplicarEmpresa);
+  });
+  try {
+    var guardada = localStorage.getItem("consultas_empresa");
+    if (guardada === "agricola") document.getElementById("empAgricola").checked = true;
+  } catch (e) {}
+  aplicarEmpresa();
+
   async function preguntar(pregunta) {
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Analizando...';
@@ -59,12 +84,12 @@
       var res = await fetch(app.dataset.urlPreguntar, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pregunta: pregunta }),
+        body: JSON.stringify({ pregunta: pregunta, empresa: empresaActual() }),
       });
       var d = await res.json();
       if (!d.ok) throw new Error(d.error || "No se pudo responder.");
-      mostrar(pregunta, d);
-      agregarHistorial(d.id, pregunta, d);
+      mostrar(d.pregunta_guardada || pregunta, d);
+      agregarHistorial(d.id, d.pregunta_guardada || pregunta, d);
     } catch (err) {
       zona.classList.remove("d-none");
       pregMostrada.textContent = "Pregunta: " + pregunta;

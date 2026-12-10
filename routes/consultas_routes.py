@@ -9,6 +9,13 @@ from utils.auth import login_requerido, permiso_modulo
 
 consultas_bp = Blueprint("consultas", __name__, url_prefix="/consultas")
 
+EJEMPLOS_AGRICOLA = [
+    "¿Cuánto vendió la Agrícola el mes pasado por canal?",
+    "Compara las ventas de la Agrícola de este año con el año pasado y dime qué bajó",
+    "¿Cuáles son los 10 productos más vendidos de la Agrícola este año?",
+    "¿A qué hora se vende más en la Agrícola?",
+]
+
 EJEMPLOS = [
     "¿Cuánto vendimos la semana pasada?",
     "Compara Esc.Militar del año pasado con lo que lleva este año y dime qué bajó y cuánto",
@@ -47,6 +54,7 @@ def index():
         gasto_mes=gasto,
         tope_mes=tope_mensual_usd(),
         ejemplos=EJEMPLOS,
+        ejemplos_agricola=EJEMPLOS_AGRICOLA,
         ver_todos=_es_super(),
         error_db=error_db,
     )
@@ -66,6 +74,8 @@ def preguntar():
     if len(pregunta) > 1500:
         return jsonify({"ok": False, "error": "La pregunta es muy larga (máx. 1.500 caracteres)."}), 400
 
+    empresa = "agricola" if (data.get("empresa") or "").lower().startswith("agri") else "comercial"
+    texto_guardado = ("[Agrícola] " + pregunta) if empresa == "agricola" else pregunta
     usuario = session.get("usuario") or "desconocido"
     cfg = configuracion()
     if not cfg["simulacion"]:
@@ -75,15 +85,17 @@ def preguntar():
             return jsonify({"ok": False, "error": "Alcanzaste el máximo de consultas de hoy."}), 429
 
     try:
-        resultado = responder(pregunta)
+        resultado = responder(pregunta, empresa=empresa)
     except Exception as e:
-        guardar(usuario, pregunta, {"modelo": cfg["modelo"], "simulacion": cfg["simulacion"]}, error=str(e))
+        guardar(usuario, texto_guardado, {"modelo": cfg["modelo"], "simulacion": cfg["simulacion"]}, error=str(e))
         return jsonify({"ok": False, "error": str(e)}), 502
 
-    cid = guardar(usuario, pregunta, resultado)
+    cid = guardar(usuario, texto_guardado, resultado)
     return jsonify({
         "ok": True,
         "id": cid,
+        "empresa": empresa,
+        "pregunta_guardada": texto_guardado,
         "respuesta_md": resultado["respuesta_md"],
         "pasos": [{k: p[k] for k in ("herramienta", "parametros", "resumen")} for p in resultado["pasos"]],
         "uso": resultado["uso"],

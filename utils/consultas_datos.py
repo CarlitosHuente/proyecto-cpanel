@@ -32,7 +32,7 @@ DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "doming
 # ---------------------------------------------------------------------------
 
 EMPRESAS = ["comercial", "agricola"]
-MAX_DIAS_HORARIO = 400
+MAX_DIAS_HORARIO = 190  # líneas de venta en RAM: 13 meses ≈ 680 MB y 20 s
 
 _EMPRESA = {
     "type": "string",
@@ -108,11 +108,13 @@ HERRAMIENTAS: List[dict] = [
         "name": "ticket_promedio",
         "description": (
             "Ticket promedio (neto por boleta) y número de boletas en un rango de fechas. Con familia, "
-            "considera solo lo vendido de esa familia en las boletas que la incluyen (igual que el dashboard)."
+            "considera solo lo vendido de esa familia en las boletas que la incluyen (igual que el dashboard). "
+            "Con empresa=agricola cuenta documentos distintos (boletas/facturas) de la Agrícola."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
+                "empresa": _EMPRESA,
                 "desde": {"type": "string", "description": "YYYY-MM-DD"},
                 "hasta": {"type": "string", "description": "YYYY-MM-DD"},
                 "sucursal": _FILTROS["sucursal"],
@@ -439,7 +441,33 @@ def comparar_periodos(a_desde, a_hasta, b_desde, b_hasta, sucursal=None, familia
     }
 
 
-def ticket_promedio(desde, hasta, sucursal=None, familia=None, agrupar_por="ninguno") -> dict:
+def _ticket_agricola(desde, hasta, sucursal=None, familia=None, agrupar_por="ninguno") -> dict:
+    df, _ = _datos("agricola")
+    d0, d1 = _fecha(desde, "desde"), _fecha(hasta, "hasta")
+    suc, fam = _resolver_filtros(df, sucursal, familia)
+    if "N_BOLETA" not in df.columns:
+        raise ErrorHerramienta("La Agrícola no tiene número de boleta cargado.")
+    d = _filtrar(df, d0, d1, suc, fam)
+
+    def _t(x):
+        n = int(x["N_BOLETA"].nunique())
+        neto = float(x["NETO"].sum())
+        return {"boletas": n, "neto": _pesos(neto), "ticket_promedio": int(neto / n) if n else 0}
+
+    out = {"empresa": "agricola", "filtro": _texto_filtro(d0, d1, suc, fam, None), **_t(d)}
+    agrupar_por = agrupar_por or "ninguno"
+    if agrupar_por != "ninguno" and not d.empty:
+        if agrupar_por not in ("sucursal", "mes", "semana", "dia_semana"):
+            raise ErrorHerramienta("agrupar_por debe ser ninguno, sucursal, mes, semana o dia_semana.")
+        clave = _clave_grupo(d, agrupar_por)
+        out["agrupado_por"] = agrupar_por
+        out["filas"] = [{"grupo": k, **_t(g)} for k, g in d.assign(GRUPO=clave).groupby("GRUPO", sort=True)][:LIMITE_FILAS_MAX]
+    return out
+
+
+def ticket_promedio(desde, hasta, sucursal=None, familia=None, agrupar_por="ninguno", empresa=None) -> dict:
+    if _empresa(empresa) == "agricola":
+        return _ticket_agricola(desde, hasta, sucursal, familia, agrupar_por)
     df, boletas = _datos("comercial")
     d0, d1 = _fecha(desde, "desde"), _fecha(hasta, "hasta")
     suc, fam = _resolver_filtros(df, sucursal, familia)
@@ -530,7 +558,9 @@ def _separar_promo(df: pd.DataFrame, combos: pd.DataFrame) -> pd.DataFrame:
     categoría en la boleta); se reparten proporcionalmente entre sus líneas. El POS registra la
     línea del combo y además cada producto que lo compone, en la misma boleta.
     """
-    from services.promos_vs_individual_service import CATEGORIAS, _fold as _fold_p, _mask_categoria, _receta_para_desc
+    from services.promos_vs_individual_service import (
+        CATEGORIAS, COMBOS_IGNORADOS, _fold as _fold_p, _mask_categoria, _receta_para_desc,
+    )
 
     df = df.copy()
     df["FAMILIA_FOLD"] = df["FAMILIA"].map(_fold_p)
@@ -556,7 +586,8 @@ def _separar_promo(df: pd.DataFrame, combos: pd.DataFrame) -> pd.DataFrame:
             df = df.merge(ratio.reset_index(), on=clave + ["CAT"], how="left")
             df["UNID_PROMO"] = df["CANTIDAD"] * df["RATIO"].fillna(0)
             df = df.drop(columns=["RATIO"])
-        sin_rec = combos[combos["RECETA"].isna()][clave].drop_duplicates()
+        ignorado = combos["DESCRIPCION"].map(lambda x: _fold_p(x) in COMBOS_IGNORADOS)
+        sin_rec = combos[combos["RECETA"].isna() & ~ignorado][clave].drop_duplicates()
         if not sin_rec.empty:
             df = df.merge(sin_rec.assign(_SR=True), on=clave, how="left")
             df["BOLETA_CON_COMBO_SIN_RECETA"] = df["_SR"].eq(True)
@@ -675,7 +706,7 @@ def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None,
                 "unidades_total incluye las que van dentro de combos (el POS registra cada producto del combo "
                 "y además la línea del combo). En combo = según receta del combo en la misma boleta. "
                 "Si unidades_sueltas_en_boletas_con_combo_sin_receta > 0, parte de esas 'sueltas' podría ser "
-                "de un combo sin receta cargada (ej. PROMO CUMPLE): adviértelo."
+                "de un combo sin receta cargada: adviértelo."
             ),
         }
 
@@ -737,13 +768,20 @@ _FUNCIONES = {
 }
 
 
-def ejecutar_herramienta(nombre: str, args: Optional[dict]) -> dict:
-    """Ejecuta una herramienta. Errores de parámetros vuelven como {'error': ...} para que Claude corrija."""
+_CON_EMPRESA = {"catalogo", "ventas", "comparar_periodos", "ticket_promedio", "ventas_por_horario"}
+
+
+def ejecutar_herramienta(nombre: str, args: Optional[dict], empresa_defecto: Optional[str] = None) -> dict:
+    """Ejecuta una herramienta. Errores de parámetros vuelven como {'error': ...} para que Claude corrija.
+    empresa_defecto: la empresa elegida en la pantalla; se usa si Claude no indica otra."""
     fn = _FUNCIONES.get(nombre)
     if fn is None:
         return {"error": f"Herramienta desconocida: {nombre}"}
+    args = dict(args or {})
+    if empresa_defecto and nombre in _CON_EMPRESA and not args.get("empresa"):
+        args["empresa"] = empresa_defecto
     try:
-        return fn(**(args or {}))
+        return fn(**args)
     except ErrorHerramienta as e:
         return {"error": str(e)}
     except TypeError as e:
