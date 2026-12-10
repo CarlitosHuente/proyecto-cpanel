@@ -127,7 +127,9 @@ HERRAMIENTAS: List[dict] = [
         "description": (
             "Ventas por HORA del pedido (hora_pedid de cada boleta), igual que la pantalla 'Ventas por Horario': "
             "neto, boletas, cantidad, ticket promedio y % por hora, hora peak y, si se pide, cruce día de "
-            "semana × hora o sucursal × hora. Filtros: empresa, sucursal, familia, producto. "
+            "semana × hora o sucursal × hora. Filtros: empresa, sucursal, familia, producto y franja horaria. "
+            "En la Comercial separa cada hora en unidades vendidas DENTRO de combos/promociones y unidades "
+            "SUELTAS (según la receta de cada combo, boleta por boleta) y lista los combos vendidos en el filtro. "
             f"Rango máximo {MAX_DIAS_HORARIO} días (lee las líneas de venta, no el resumen)."
         ),
         "input_schema": {
@@ -137,6 +139,8 @@ HERRAMIENTAS: List[dict] = [
                 "desde": {"type": "string", "description": "YYYY-MM-DD"},
                 "hasta": {"type": "string", "description": "YYYY-MM-DD"},
                 **_FILTROS,
+                "hora_desde": {"type": "integer", "description": "Hora inicial 0-23 (incluida). Ej. 13 para desde las 13:00."},
+                "hora_hasta": {"type": "integer", "description": "Hora final 0-23 (incluida). Ej. 14 para hasta las 14:59."},
                 "detalle": {
                     "type": "string",
                     "enum": ["hora", "dia_semana_hora", "sucursal_hora"],
@@ -151,7 +155,8 @@ HERRAMIENTAS: List[dict] = [
         "description": (
             "Promoción vs venta individual (pantalla 'Promoción vs Individual', solo comercial): packs/combos "
             "vendidos, neto en combos, % de boletas con promo, ticket con y sin promo, por categoría "
-            "(Empanadas, Néctar, Bebidas, Helados) unidades en promo vs sueltas y precio efectivo, y ranking de combos."
+            "(Empanadas, Néctar, Bebidas, Helados, Pizza) unidades en promo vs sueltas y precio efectivo, y ranking de combos. "
+            "No filtra por hora: para promo vs suelta en una franja horaria usa ventas_por_horario."
         ),
         "input_schema": {
             "type": "object",
@@ -475,7 +480,94 @@ def _rango_horario(desde, hasta):
     return d0, d1
 
 
-def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None, detalle="hora", empresa=None) -> dict:
+def _hora_param(v, campo):
+    if v is None or v == "":
+        return None
+    try:
+        h = int(v)
+    except (TypeError, ValueError):
+        raise ErrorHerramienta(f"'{campo}' debe ser una hora entera 0-23.")
+    if not 0 <= h <= 23:
+        raise ErrorHerramienta(f"'{campo}' debe estar entre 0 y 23.")
+    return h
+
+
+def _cargar_combos(d0, d1, sucursal=None) -> pd.DataFrame:
+    """Líneas de combos (rubro PROMOCIÓN) del rango: el dashboard y el horario las excluyen."""
+    from utils.db import get_db_connection
+
+    sql = (
+        "SELECT fecha, sucursal, n_comp, des_articu, cantidad, sub_rengl FROM ventas_comercial "
+        "WHERE UPPER(TRIM(estado)) IN ('COBRADO', 'COBRADA', 'DESPACH./COBRADA') "
+        "AND fecha >= %s AND fecha <= %s AND UPPER(rubro) LIKE 'PROMOC%%'"
+    )
+    params = [d0.strftime("%Y-%m-%d"), d1.strftime("%Y-%m-%d")]
+    if sucursal:
+        sql += " AND sucursal = %s"
+        params.append(sucursal)
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return pd.DataFrame(columns=["FECHA", "SUCURSAL", "N_BOLETA", "DESCRIPCION", "CANTIDAD", "SUB_RENGL"])
+    c = pd.DataFrame(rows)
+    c.columns = c.columns.str.upper()
+    c = c.rename(columns={"N_COMP": "N_BOLETA", "DES_ARTICU": "DESCRIPCION"})
+    c["FECHA"] = pd.to_datetime(c["FECHA"], errors="coerce")
+    c["CANTIDAD"] = pd.to_numeric(c["CANTIDAD"], errors="coerce").fillna(0)
+    c["SUB_RENGL"] = pd.to_numeric(c["SUB_RENGL"], errors="coerce").fillna(0)
+    return c
+
+
+def _separar_promo(df: pd.DataFrame, combos: pd.DataFrame) -> pd.DataFrame:
+    """
+    Agrega a cada línea de producto UNID_PROMO / UNID_SUELTA (y NETO_PROMO).
+    Por boleta y categoría: unidades en combo = min(packs × receta, unidades vendidas de esa
+    categoría en la boleta); se reparten proporcionalmente entre sus líneas. El POS registra la
+    línea del combo y además cada producto que lo compone, en la misma boleta.
+    """
+    from services.promos_vs_individual_service import CATEGORIAS, _fold as _fold_p, _mask_categoria, _receta_para_desc
+
+    df = df.copy()
+    df["FAMILIA_FOLD"] = df["FAMILIA"].map(_fold_p)
+    df["DESC_FOLD"] = df["DESCRIPCION"].map(_fold_p)
+    df["CAT"] = None
+    for cat in CATEGORIAS:
+        m = _mask_categoria(df, cat) & df["CAT"].isna()
+        df.loc[m, "CAT"] = cat
+    df["UNID_PROMO"] = 0.0
+    df["BOLETA_CON_COMBO_SIN_RECETA"] = False
+    clave = ["SUCURSAL", "FECHA", "N_BOLETA"]
+    if not combos.empty:
+        combos = combos.assign(RECETA=combos["DESCRIPCION"].map(lambda x: _receta_para_desc(_fold_p(x))))
+        filas = []
+        for r in combos.itertuples(index=False):
+            if r.RECETA:
+                for cat, u in r.RECETA.items():
+                    filas.append((r.SUCURSAL, r.FECHA, r.N_BOLETA, cat, float(r.CANTIDAD) * float(u)))
+        if filas:
+            pu = pd.DataFrame(filas, columns=clave + ["CAT", "PROMO_U"]).groupby(clave + ["CAT"])["PROMO_U"].sum()
+            tot = df[df["CAT"].notna()].groupby(clave + ["CAT"])["CANTIDAD"].sum()
+            ratio = (pu.reindex(tot.index).fillna(0) / tot).clip(upper=1).fillna(0).rename("RATIO")
+            df = df.merge(ratio.reset_index(), on=clave + ["CAT"], how="left")
+            df["UNID_PROMO"] = df["CANTIDAD"] * df["RATIO"].fillna(0)
+            df = df.drop(columns=["RATIO"])
+        sin_rec = combos[combos["RECETA"].isna()][clave].drop_duplicates()
+        if not sin_rec.empty:
+            df = df.merge(sin_rec.assign(_SR=True), on=clave, how="left")
+            df["BOLETA_CON_COMBO_SIN_RECETA"] = df["_SR"].eq(True)
+            df = df.drop(columns=["_SR"])
+    df["UNID_SUELTA"] = df["CANTIDAD"] - df["UNID_PROMO"]
+    df["NETO_PROMO"] = df["NETO"] * (df["UNID_PROMO"] / df["CANTIDAD"].where(df["CANTIDAD"] != 0)).fillna(0)
+    return df
+
+
+def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None, detalle="hora", empresa=None,
+                       hora_desde=None, hora_hasta=None) -> dict:
     from services.ventas_horario_service import _cargar_lineas
 
     emp = _empresa(empresa)
@@ -485,13 +577,27 @@ def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None,
         raise ErrorHerramienta("detalle debe ser hora, dia_semana_hora o sucursal_hora.")
     base, _ = _datos(emp)  # solo para validar nombres
     suc, fam = _resolver_filtros(base, sucursal, familia)
+    h0, h1 = _hora_param(hora_desde, "hora_desde"), _hora_param(hora_hasta, "hora_hasta")
+    if h0 is not None and h1 is not None and h1 < h0:
+        raise ErrorHerramienta("'hora_hasta' es anterior a 'hora_desde'.")
     df = _cargar_lineas(emp, suc, d0.strftime("%Y-%m-%d"), d1.strftime("%Y-%m-%d"))
+    if not df.empty and (h0 is not None or h1 is not None):
+        lo, hi = (h0 if h0 is not None else 0), (h1 if h1 is not None else 23)
+        df = df[df["HORA"].notna() & df["HORA"].between(lo, hi)]
+    con_promo = emp == "comercial" and not df.empty
+    if con_promo:  # antes de filtrar familia/producto: el reparto se hace con la boleta completa
+        combos = _cargar_combos(d0, d1, suc)
+        df = _separar_promo(df, combos)
     if not df.empty:
         if fam:
             df = df[df["FAMILIA"].astype(str) == fam]
         if producto:
             df = df[df["DESCRIPCION"].astype(str).str.contains(producto, case=False, na=False, regex=False)]
-    out: Dict[str, Any] = {"empresa": emp, "filtro": _texto_filtro(d0, d1, suc, fam, producto), "detalle": detalle}
+    filtro = _texto_filtro(d0, d1, suc, fam, producto)
+    if h0 is not None or h1 is not None:
+        filtro["franja"] = f"{(h0 or 0):02d}:00–{(h1 if h1 is not None else 23):02d}:59"
+    out: Dict[str, Any] = {"empresa": emp, "filtro": filtro, "detalle": detalle}
+    con_promo = con_promo and not df.empty
     if df.empty:
         out.update({"total_neto": 0, "total_boletas": 0, "filas": [], "nota": "Sin ventas en el filtro."})
         return out
@@ -520,17 +626,58 @@ def ventas_por_horario(desde, hasta, sucursal=None, familia=None, producto=None,
     filas = []
     for h, g in por_h:
         n, b = float(g["NETO"].sum()), _bol(g)
-        filas.append({
+        fila = {
             "hora": f"{h:02d}:00",
             "neto": _pesos(n),
             "boletas": b,
             "cantidad": round(float(g["CANTIDAD"].sum()), 2),
             "ticket_promedio": int(n / b) if b else 0,
             "pct_neto": round(n / total * 100, 1) if total else 0.0,
-        })
+        }
+        if con_promo:
+            fila["unid_en_combo"] = round(float(g["UNID_PROMO"].sum()), 2)
+            fila["unid_sueltas"] = round(float(g["UNID_SUELTA"].sum()), 2)
+        filas.append(fila)
     pico = max(filas, key=lambda r: r["neto"])
     out["hora_peak"] = {"hora": pico["hora"], "neto": pico["neto"], "pct_neto": pico["pct_neto"]}
     out["por_hora"] = filas
+
+    if con_promo:
+        u_tot = float(df["CANTIDAD"].sum())
+        u_pro = float(df["UNID_PROMO"].sum())
+        boletas_filtro = df[["SUCURSAL", "FECHA", "N_BOLETA"]].drop_duplicates()
+        cmb = combos.merge(boletas_filtro, on=["SUCURSAL", "FECHA", "N_BOLETA"]) if not combos.empty else combos
+        if not cmb.empty:
+            from services.promos_vs_individual_service import _fold as _fold_p, _receta_para_desc
+            cg = cmb.groupby("DESCRIPCION").agg(packs=("CANTIDAD", "sum"), sub=("SUB_RENGL", "sum")).reset_index()
+            cg = cg.sort_values("packs", ascending=False)
+            lista_combos = [
+                {
+                    "combo": str(r.DESCRIPCION).strip(),
+                    "packs": round(float(r.packs), 2),
+                    "neto_combo": _pesos(float(r.sub) / 1.19),
+                    "receta": _receta_para_desc(_fold_p(r.DESCRIPCION)),
+                }
+                for r in cg.head(15).itertuples(index=False)
+            ]
+        else:
+            lista_combos = []
+        u_sr = float(df.loc[df["BOLETA_CON_COMBO_SIN_RECETA"], "UNID_SUELTA"].sum())
+        out["promo_vs_suelta"] = {
+            "unidades_total": round(u_tot, 2),
+            "unidades_en_combo": round(u_pro, 2),
+            "unidades_sueltas": round(u_tot - u_pro, 2),
+            "pct_en_combo": round(u_pro / u_tot * 100, 1) if u_tot else 0.0,
+            "neto_lista_en_combo": _pesos(df["NETO_PROMO"].sum()),
+            "combos_en_estas_boletas": lista_combos,
+            "unidades_sueltas_en_boletas_con_combo_sin_receta": round(u_sr, 2),
+            "nota": (
+                "unidades_total incluye las que van dentro de combos (el POS registra cada producto del combo "
+                "y además la línea del combo). En combo = según receta del combo en la misma boleta. "
+                "Si unidades_sueltas_en_boletas_con_combo_sin_receta > 0, parte de esas 'sueltas' podría ser "
+                "de un combo sin receta cargada (ej. PROMO CUMPLE): adviértelo."
+            ),
+        }
 
     if detalle == "dia_semana_hora":
         con["DIA"] = con["FECHA"].dt.weekday

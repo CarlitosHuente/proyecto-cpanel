@@ -35,9 +35,13 @@ RECETAS_PROMO: Dict[str, Dict[str, int]] = {
     "1 EMPANADAS Y 1 BEBIDA": {"Empanadas": 1, "Bebidas": 1},
     "2 EMPANADAS Y 1 BEBIDA": {"Empanadas": 2, "Bebidas": 1},
     "1 EMPANADA + 1 NECTAR + 1 HELADO": {"Empanadas": 1, "Nectar": 1, "Helados": 1},
+    "2 EMPANADA + 1 NECTAR + 1 HELADO": {"Empanadas": 2, "Nectar": 1, "Helados": 1},
+    "1 EMPANADA + 1 BEBIDA + 1 HELADO": {"Empanadas": 1, "Bebidas": 1, "Helados": 1},
+    "PIZZA MAS BEBIDA": {"Pizza": 1, "Bebidas": 1},
+    "PIZZA MAS NECTAR": {"Pizza": 1, "Nectar": 1},
 }
 
-CATEGORIAS = ("Empanadas", "Nectar", "Bebidas", "Helados")
+CATEGORIAS = ("Empanadas", "Nectar", "Bebidas", "Helados", "Pizza")
 
 
 def _fold(texto) -> str:
@@ -119,6 +123,8 @@ def _mask_categoria(df: pd.DataFrame, categoria: str) -> pd.Series:
         return fam.str.contains("BEBIDA", na=False)
     if categoria == "Helados":
         return fam.str.contains("HELADO", na=False)
+    if categoria == "Pizza":
+        return fam.str.contains("PIZZA", na=False)
     return pd.Series(False, index=df.index)
 
 

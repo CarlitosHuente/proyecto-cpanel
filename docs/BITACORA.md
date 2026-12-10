@@ -8,6 +8,11 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-10 — Promos: Pizza y combos nuevos; Consultas IA cruza promo con hora
+
+- *Promoción vs Individual*: nueva categoría **Pizza** y recetas para PIZZA MAS BEBIDA, PIZZA MAS NECTAR, 2 EMPANADA + 1 NECTAR + 1 HELADO y 1 EMPANADA + 1 BEBIDA + 1 HELADO (antes salían «Sin receta»). Columna Pizza en el ranking de combos. Cambian las cifras de % en promo de Néctar, Bebidas y Helados en periodos con esos combos.
+- Consultas IA, `ventas_por_horario`: franja `hora_desde`/`hora_hasta` y separación **en combo / suelta** por hora (por boleta y categoría según receta; el POS registra el combo y cada producto que lo compone). Lista los combos de las boletas filtradas y avisa unidades en boletas con combos sin receta (ej. PROMO CUMPLE).
+
 ## 2026-12-10 — Consultas IA: más fuentes de datos
 
 - Nuevas herramientas: **ventas_por_horario** (hora_pedid, hora peak, día de semana × hora, sucursal × hora; mismo servicio que *Ventas por Horario*) y **promociones** (mismo servicio que *Promoción vs Individual*).

@@ -143,6 +143,7 @@
                 <td>${HuenteFmt.metrico(u.Nectar || 0)}</td>
                 <td>${HuenteFmt.metrico(u.Bebidas || 0)}</td>
                 <td>${HuenteFmt.metrico(u.Helados || 0)}</td>
+                <td>${HuenteFmt.metrico(u.Pizza || 0)}</td>
                 <td>${r.con_receta ? "Sí" : '<span class="text-warning">Sin receta</span>'}</td>
             `;
             tbody.appendChild(tr);
