@@ -15,6 +15,10 @@
   .cia-hist-item { cursor: pointer; }
   .cia-hist-item:hover { background: #2b2e33; }
   .cia-meta { font-size: .8rem; color: #adb5bd; }
+  #selEmpresa .btn { background: #2b2e33 !important; color: #adb5bd !important; border-color: #4a4e55 !important; }
+  #selEmpresa .btn:hover { color: #fff !important; }
+  #selEmpresa .btn-check:checked + .btn { background: #dc3545 !important; color: #fff !important; border-color: #dc3545 !important; }
+  #selEmpresa .btn-check:focus-visible + .btn { box-shadow: 0 0 0 .2rem rgba(220,53,69,.35); }
 </style>
 
 <div class="container-fluid" id="consultasApp"
@@ -47,9 +51,9 @@
           <form id="formConsulta">
             <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Empresa" id="selEmpresa">
               <input type="radio" class="btn-check" name="empresa" id="empComercial" value="comercial" autocomplete="off" checked>
-              <label class="btn btn-outline-light" for="empComercial"><i class="fas fa-store me-1"></i>Comercial</label>
+              <label class="btn" for="empComercial"><i class="fas fa-store me-1"></i>Comercial</label>
               <input type="radio" class="btn-check" name="empresa" id="empAgricola" value="agricola" autocomplete="off">
-              <label class="btn btn-outline-light" for="empAgricola"><i class="fas fa-tractor me-1"></i>Agrícola</label>
+              <label class="btn" for="empAgricola"><i class="fas fa-tractor me-1"></i>Agrícola</label>
             </div>
             <textarea id="pregunta" class="form-control bg-secondary text-white border-0 mb-2" rows="3" maxlength="1500"
                       placeholder="Ej.: Compara Esc.Militar del año pasado con lo que lleva este año y dime qué bajó y cuánto"></textarea>
