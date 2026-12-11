@@ -8,6 +8,10 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-11 — Consultas IA: más pasos en consulta rápida
+
+- `MAX_VUELTAS` de 10 a **16** búsquedas de datos por pregunta: las preguntas amplias (ej. comportamiento de Viña vs Santiago) se cortaban antes de comparar y redactar.
+
 ## 2026-12-11 — Consultas IA: Proyectos (hilos que se guardan) y datos de gestión
 
 - Pestaña **Proyectos** en `/consultas` (permiso `consultas.proyectos`, hijo de `consultas`): conversaciones que se guardan y se retoman. Cada proyecto tiene **contexto y supuestos** (editable; Claude agrega los que el usuario fija con la herramienta `anotar_supuesto`), un **resumen automático** de los mensajes antiguos (Haiku, cuando hay 8+ mensajes fuera de la ventana de 12) y el historial. Se archiva, no se borra.

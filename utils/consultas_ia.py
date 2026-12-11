@@ -31,7 +31,7 @@ from utils.consultas_datos import HERRAMIENTAS, catalogo, comparar_periodos, eje
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
 MODELO_DEFAULT = "claude-sonnet-5-5"
-MAX_VUELTAS = 10         # llamadas a herramientas por pregunta
+MAX_VUELTAS = 16         # llamadas a herramientas por pregunta (consulta rápida)
 MAX_TOKENS_RESPUESTA = 2500
 TIMEOUT_SEG = 120
 
