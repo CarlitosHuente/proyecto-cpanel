@@ -29,7 +29,9 @@ CATALOGO: List[dict] = [
         "id": "consultas",
         "label": "Consultas IA",
         "desc": "Preguntas en lenguaje natural sobre las ventas; Claude arma el reporte (directorio).",
-        "hijos": [],
+        "hijos": [
+            {"id": "consultas.proyectos", "label": "Proyectos (hilos + gastos)", "desc": "Conversaciones que se guardan; incluye gastos por sucursal del mayor, prorrateos y simulaciones."},
+        ],
     },
     {
         "id": "ventas",

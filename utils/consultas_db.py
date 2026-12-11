@@ -36,6 +36,44 @@ CREATE TABLE IF NOT EXISTS consultas_ia (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
+DDL_PROYECTOS = [
+    """
+    CREATE TABLE IF NOT EXISTS consultas_proyecto (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        usuario VARCHAR(190) NOT NULL,
+        nombre VARCHAR(160) NOT NULL,
+        empresa VARCHAR(20) NOT NULL DEFAULT 'comercial',
+        contexto MEDIUMTEXT NULL,
+        resumen MEDIUMTEXT NULL,
+        resumen_hasta_id INT NOT NULL DEFAULT 0,
+        archivado TINYINT NOT NULL DEFAULT 0,
+        creado_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actualizado_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY idx_cp_usuario (usuario, archivado)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consultas_proyecto_msg (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        proyecto_id INT NOT NULL,
+        usuario VARCHAR(190) NOT NULL,
+        rol VARCHAR(10) NOT NULL,
+        contenido MEDIUMTEXT NOT NULL,
+        pasos_json MEDIUMTEXT NULL,
+        modelo VARCHAR(60) NULL,
+        tokens_entrada INT NOT NULL DEFAULT 0,
+        tokens_salida INT NOT NULL DEFAULT 0,
+        tokens_cache INT NOT NULL DEFAULT 0,
+        costo_usd DECIMAL(10,6) NOT NULL DEFAULT 0,
+        segundos DECIMAL(6,1) NULL,
+        error VARCHAR(500) NULL,
+        creado_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_cpm_proy (proyecto_id, id),
+        KEY idx_cpm_fecha (creado_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
+]
+
 _tabla_ok = False
 
 
@@ -60,6 +98,8 @@ def _conn():
     if not _tabla_ok:
         with conn.cursor() as cur:
             cur.execute(DDL)
+            for ddl in DDL_PROYECTOS:
+                cur.execute(ddl)
         conn.commit()
         _tabla_ok = True
     return conn
@@ -71,8 +111,10 @@ def gasto_mes_usd() -> float:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT COALESCE(SUM(costo_usd), 0) AS t FROM consultas_ia "
-                "WHERE simulacion = 0 AND creado_at >= DATE_FORMAT(NOW(), '%%Y-%%m-01')",
+                "SELECT (SELECT COALESCE(SUM(costo_usd), 0) FROM consultas_ia "
+                "        WHERE simulacion = 0 AND creado_at >= DATE_FORMAT(NOW(), '%%Y-%%m-01')) + "
+                "       (SELECT COALESCE(SUM(costo_usd), 0) FROM consultas_proyecto_msg "
+                "        WHERE creado_at >= DATE_FORMAT(NOW(), '%%Y-%%m-01')) AS t",
                 (),  # con parámetros (aunque vacíos) PyMySQL convierte %% en %
             )
             r = cur.fetchone()
@@ -86,8 +128,10 @@ def consultas_hoy(usuario: str) -> int:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT COUNT(*) AS n FROM consultas_ia WHERE usuario = %s AND creado_at >= CURDATE()",
-                (usuario,),
+                "SELECT (SELECT COUNT(*) FROM consultas_ia WHERE usuario = %s AND creado_at >= CURDATE()) + "
+                "       (SELECT COUNT(*) FROM consultas_proyecto_msg WHERE usuario = %s AND rol = 'user' "
+                "        AND creado_at >= CURDATE()) AS n",
+                (usuario, usuario),
             )
             r = cur.fetchone()
         return int(r["n"] if isinstance(r, dict) else r[0])

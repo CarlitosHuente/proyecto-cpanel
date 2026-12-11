@@ -76,7 +76,7 @@
 
   async function preguntar(pregunta) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Analizando...';
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Analizando...';
     if (window.HuenteBukLoading) {
       HuenteBukLoading.mostrar(["Leyendo la pregunta…", "Buscando en las ventas…", "Comparando periodos…", "Redactando el reporte…"]);
     }
@@ -98,7 +98,7 @@
       pasos.innerHTML = "";
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-paper-plane me-1"></i> Consultar';
+      btn.innerHTML = '<i class="bi bi-send me-1"></i> Consultar';
       if (window.HuenteBukLoading) HuenteBukLoading.ocultar();
     }
   }

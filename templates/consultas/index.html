@@ -15,6 +15,14 @@
   .cia-hist-item { cursor: pointer; }
   .cia-hist-item:hover { background: #2b2e33; }
   .cia-meta { font-size: .8rem; color: #adb5bd; }
+  .cia-tabs .nav-link { color: #adb5bd; border: 0; border-bottom: 2px solid transparent; }
+  .cia-tabs .nav-link.active { color: #fff; background: transparent; border-bottom-color: #dc3545; }
+  .cpr-item { cursor: pointer; }
+  .cpr-item.active, .cpr-item:hover { background: #2b2e33 !important; }
+  .cpr-hilo { max-height: 62vh; overflow-y: auto; }
+  .cpr-msg-user { background: #3a1f22; border: 1px solid #5a2a30; border-radius: .5rem; padding: .6rem .9rem; color: #f1f3f5; white-space: pre-wrap; }
+  .cpr-msg-user, .cpr-msg-ia { margin-bottom: .75rem; }
+  #cprContexto { font-size: .85rem; }
   #selEmpresa .btn { background: #2b2e33 !important; color: #adb5bd !important; border-color: #4a4e55 !important; }
   #selEmpresa .btn:hover { color: #fff !important; }
   #selEmpresa .btn-check:checked + .btn { background: #dc3545 !important; color: #fff !important; border-color: #dc3545 !important; }
@@ -26,7 +34,7 @@
      data-url-ver="{{ url_for('consultas.index') }}">
   <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
     <div>
-      <h2 class="text-white mb-1"><i class="fas fa-comments text-danger me-2"></i>Consultas IA</h2>
+      <h2 class="text-white mb-1"><i class="bi bi-chat-dots text-danger me-2"></i>Consultas IA</h2>
       <p class="text-muted mb-0 small">Pregunta en palabras simples sobre las ventas de la Comercial o la Agrícola. Claude busca los datos (los mismos del dashboard) y arma un reporte.</p>
     </div>
     <div class="text-end small">
@@ -44,6 +52,14 @@
   <div class="alert alert-warning py-2 small">No se pudo leer el historial: {{ error_db }}</div>
   {% endif %}
 
+  {% if puede_proyectos %}
+  <ul class="nav cia-tabs mb-3" role="tablist">
+    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabRapida" type="button" role="tab"><i class="bi bi-lightning-charge me-1"></i>Consulta rápida</button></li>
+    <li class="nav-item"><button class="nav-link" id="btnTabProyectos" data-bs-toggle="tab" data-bs-target="#tabProyectos" type="button" role="tab"><i class="bi bi-kanban me-1"></i>Proyectos</button></li>
+  </ul>
+  {% endif %}
+  <div class="tab-content">
+  <div class="tab-pane fade show active" id="tabRapida" role="tabpanel">
   <div class="row g-3">
     <div class="col-lg-8">
       <div class="card bg-dark border-secondary mb-3">
@@ -51,14 +67,14 @@
           <form id="formConsulta">
             <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Empresa" id="selEmpresa">
               <input type="radio" class="btn-check" name="empresa" id="empComercial" value="comercial" autocomplete="off" checked>
-              <label class="btn" for="empComercial"><i class="fas fa-store me-1"></i>Comercial</label>
+              <label class="btn" for="empComercial"><i class="bi bi-shop me-1"></i>Comercial</label>
               <input type="radio" class="btn-check" name="empresa" id="empAgricola" value="agricola" autocomplete="off">
-              <label class="btn" for="empAgricola"><i class="fas fa-tractor me-1"></i>Agrícola</label>
+              <label class="btn" for="empAgricola"><i class="bi bi-tree me-1"></i>Agrícola</label>
             </div>
             <textarea id="pregunta" class="form-control bg-secondary text-white border-0 mb-2" rows="3" maxlength="1500"
                       placeholder="Ej.: Compara Esc.Militar del año pasado con lo que lleva este año y dime qué bajó y cuánto"></textarea>
             <div class="d-flex flex-wrap gap-2 align-items-center">
-              <button type="submit" id="btnPreguntar" class="btn btn-danger"><i class="fas fa-paper-plane me-1"></i> Consultar</button>
+              <button type="submit" id="btnPreguntar" class="btn btn-danger"><i class="bi bi-send me-1"></i> Consultar</button>
               <span class="text-muted small">Puede tardar entre 10 y 40 segundos.</span>
             </div>
           </form>
@@ -104,11 +120,80 @@
       </div>
     </div>
   </div>
+  </div>{# /tabRapida #}
+
+  {% if puede_proyectos %}
+  <div class="tab-pane fade" id="tabProyectos" role="tabpanel"
+       data-url-base="{{ url_for('consultas.proyectos_listar') }}">
+    <div class="row g-3">
+      <div class="col-lg-3">
+        <div class="card bg-dark border-secondary mb-3">
+          <div class="card-body p-2">
+            <button class="btn btn-danger btn-sm w-100 mb-2" id="cprNuevoBtn"><i class="bi bi-plus-lg me-1"></i>Nuevo proyecto</button>
+            <form id="cprNuevoForm" class="d-none">
+              <input id="cprNuevoNombre" class="form-control form-control-sm bg-secondary text-white border-0 mb-2" maxlength="160" placeholder="Nombre (ej. Evaluación cierre Costanera)">
+              <select id="cprNuevoEmpresa" class="form-select form-select-sm bg-secondary text-white border-0 mb-2">
+                <option value="comercial">Comercial</option>
+                <option value="agricola">Agrícola</option>
+              </select>
+              <button type="submit" class="btn btn-outline-light btn-sm w-100">Crear</button>
+            </form>
+          </div>
+          <div class="list-group list-group-flush" id="cprLista">
+            <div class="list-group-item bg-dark text-muted border-secondary small">Cargando…</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-9">
+        <div id="cprVacio" class="text-muted small p-3">Elige un proyecto o crea uno nuevo. Cada proyecto guarda la conversación y sus supuestos para retomarla cuando quieras.</div>
+        <div id="cprPanel" class="d-none">
+          <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+            <div>
+              <h4 class="text-white mb-0" id="cprTitulo"></h4>
+              <div class="cia-meta" id="cprMeta"></div>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-outline-light btn-sm" id="cprRenombrar" title="Cambiar nombre"><i class="bi bi-pencil"></i></button>
+              <button class="btn btn-outline-secondary btn-sm" id="cprArchivar" title="Archivar proyecto"><i class="bi bi-archive"></i></button>
+            </div>
+          </div>
+
+          <details class="card bg-dark border-secondary mb-3" id="cprCtxBox">
+            <summary class="card-header text-white small" style="cursor:pointer"><i class="bi bi-pin-angle me-1 text-danger"></i>Contexto y supuestos del proyecto <span class="text-muted">(Claude los considera en cada respuesta y agrega los que fijes en la conversación)</span></summary>
+            <div class="card-body">
+              <textarea id="cprContexto" class="form-control bg-secondary text-white border-0 mb-2" rows="7" maxlength="8000"></textarea>
+              <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-outline-light btn-sm" id="cprGuardarCtx"><i class="bi bi-save me-1"></i>Guardar contexto</button>
+                <span class="cia-meta" id="cprCtxEstado"></span>
+              </div>
+            </div>
+          </details>
+
+          <div class="cpr-hilo mb-3" id="cprHilo"></div>
+
+          <form id="cprForm" class="card bg-dark border-secondary">
+            <div class="card-body p-2">
+              <textarea id="cprPregunta" class="form-control bg-secondary text-white border-0 mb-2" rows="3" maxlength="4000"
+                        placeholder="Escribe tu mensaje. Ej.: Evalúa el resultado de Costanera de agosto a octubre con y sin el costo de la fábrica."></textarea>
+              <div class="d-flex align-items-center gap-2">
+                <button type="submit" class="btn btn-danger" id="cprEnviar"><i class="bi bi-send me-1"></i>Enviar</button>
+                <span class="text-muted small">Puede tardar entre 20 y 90 segundos. Cada mensaje del hilo cuesta un poco más que una consulta rápida.</span>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  </div>{# /tab-content #}
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="{{ url_for('static', filename='js/consultas.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/consultas.js') }}?v=3"></script>
+{% if puede_proyectos %}<script src="{{ url_for('static', filename='js/consultas_proyectos.js') }}?v=1"></script>{% endif %}
 {% endblock %}

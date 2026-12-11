@@ -55,6 +55,7 @@ def index():
         tope_mes=tope_mensual_usd(),
         ejemplos=EJEMPLOS,
         ejemplos_agricola=EJEMPLOS_AGRICOLA,
+        puede_proyectos=_puede_proyectos(),
         ver_todos=_es_super(),
         error_db=error_db,
     )
@@ -131,4 +132,153 @@ def ver(consulta_id):
         "simulacion": bool(c.get("simulacion")),
         "segundos": float(c["segundos"]) if c.get("segundos") is not None else None,
         "creado_at": str(c.get("creado_at")),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Proyectos: hilos de conversación que se guardan (permiso consultas.proyectos)
+# ---------------------------------------------------------------------------
+
+def _puede_proyectos() -> bool:
+    from utils.auth import tiene_permiso
+
+    return tiene_permiso(session.get("rol"), "consultas.proyectos")
+
+
+def _proyecto_propio(pid: int):
+    from utils.consultas_proyectos import obtener
+
+    p = obtener(pid)
+    if not p or (not _es_super() and p.get("usuario") != session.get("usuario")):
+        return None
+    return p
+
+
+def _json_fecha(v):
+    return str(v) if v is not None else None
+
+
+@consultas_bp.route("/proyectos", methods=["GET"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_listar():
+    from utils.consultas_proyectos import listar
+
+    filas = listar(None if _es_super() else session.get("usuario"))
+    return jsonify({"ok": True, "proyectos": [
+        {"id": f["id"], "nombre": f["nombre"], "empresa": f["empresa"], "usuario": f["usuario"],
+         "preguntas": int(f["preguntas"] or 0), "costo_usd": float(f["costo_usd"] or 0),
+         "actualizado_at": _json_fecha(f["actualizado_at"])}
+        for f in filas
+    ]})
+
+
+@consultas_bp.route("/proyectos", methods=["POST"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_crear():
+    from utils.consultas_proyectos import crear
+
+    data = request.get_json(silent=True) or {}
+    nombre = (data.get("nombre") or "").strip()
+    if len(nombre) < 3:
+        return jsonify({"ok": False, "error": "Ponle un nombre al proyecto."}), 400
+    empresa = "agricola" if (data.get("empresa") or "").lower().startswith("agri") else "comercial"
+    pid = crear(session.get("usuario") or "desconocido", nombre, empresa, (data.get("contexto") or "").strip())
+    return jsonify({"ok": True, "id": pid})
+
+
+@consultas_bp.route("/proyectos/<int:pid>", methods=["GET"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_ver(pid):
+    from utils.consultas_proyectos import mensajes
+
+    p = _proyecto_propio(pid)
+    if not p:
+        return jsonify({"ok": False, "error": "No encontrado."}), 404
+    msgs = []
+    for m in mensajes(pid):
+        if m["rol"] not in ("user", "assistant"):
+            continue
+        try:
+            pasos = json.loads(m.get("pasos_json") or "[]")
+        except ValueError:
+            pasos = []
+        msgs.append({
+            "id": m["id"], "rol": m["rol"], "contenido": m["contenido"], "error": m.get("error"),
+            "costo_usd": float(m.get("costo_usd") or 0),
+            "segundos": float(m["segundos"]) if m.get("segundos") is not None else None,
+            "pasos": [{k: x.get(k) for k in ("herramienta", "parametros", "resumen")} for x in pasos],
+            "creado_at": _json_fecha(m.get("creado_at")),
+        })
+    return jsonify({"ok": True, "proyecto": {
+        "id": p["id"], "nombre": p["nombre"], "empresa": p["empresa"], "contexto": p.get("contexto") or "",
+        "tiene_resumen": bool(p.get("resumen")), "usuario": p["usuario"],
+    }, "mensajes": msgs})
+
+
+@consultas_bp.route("/proyectos/<int:pid>/editar", methods=["POST"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_editar(pid):
+    from utils.consultas_proyectos import actualizar
+
+    if not _proyecto_propio(pid):
+        return jsonify({"ok": False, "error": "No encontrado."}), 404
+    data = request.get_json(silent=True) or {}
+    campos = {}
+    if "nombre" in data and (data.get("nombre") or "").strip():
+        campos["nombre"] = data["nombre"].strip()[:160]
+    if "contexto" in data:
+        campos["contexto"] = (data.get("contexto") or "").strip()
+    actualizar(pid, **campos)
+    return jsonify({"ok": True})
+
+
+@consultas_bp.route("/proyectos/<int:pid>/archivar", methods=["POST"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_archivar(pid):
+    from utils.consultas_proyectos import actualizar
+
+    if not _proyecto_propio(pid):
+        return jsonify({"ok": False, "error": "No encontrado."}), 404
+    actualizar(pid, archivado=1)
+    return jsonify({"ok": True})
+
+
+@consultas_bp.route("/proyectos/<int:pid>/preguntar", methods=["POST"])
+@login_requerido
+@permiso_modulo("consultas.proyectos")
+def proyectos_preguntar(pid):
+    from utils.consultas_db import consultas_hoy, gasto_mes_usd, max_diarias_usuario, tope_mensual_usd
+    from utils.consultas_proyectos import preguntar as preguntar_proyecto
+
+    if not _proyecto_propio(pid):
+        return jsonify({"ok": False, "error": "No encontrado."}), 404
+    data = request.get_json(silent=True) or {}
+    pregunta = (data.get("pregunta") or "").strip()
+    if len(pregunta) < 2:
+        return jsonify({"ok": False, "error": "Escribe un mensaje."}), 400
+    if len(pregunta) > 4000:
+        return jsonify({"ok": False, "error": "El mensaje es muy largo (máx. 4.000 caracteres)."}), 400
+    usuario = session.get("usuario") or "desconocido"
+    if gasto_mes_usd() >= tope_mensual_usd():
+        return jsonify({"ok": False, "error": f"Se alcanzó el tope de gasto del mes (USD {tope_mensual_usd():.2f})."}), 429
+    if consultas_hoy(usuario) >= max_diarias_usuario():
+        return jsonify({"ok": False, "error": "Alcanzaste el máximo de consultas de hoy."}), 429
+    try:
+        r = preguntar_proyecto(pid, usuario, pregunta)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 502
+    return jsonify({
+        "ok": True,
+        "id": r["id"],
+        "respuesta_md": r["respuesta_md"],
+        "pasos": [{k: p[k] for k in ("herramienta", "parametros", "resumen")} for p in r["pasos"]],
+        "costo_usd": r["costo_usd"],
+        "segundos": r.get("segundos"),
+        "supuestos_nuevos": r.get("supuestos_nuevos") or [],
+        "contexto": r.get("contexto") or "",
     })

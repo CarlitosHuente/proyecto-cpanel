@@ -120,14 +120,27 @@ Sé breve y concreto: lo leen dueños de la empresa."""
 DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
-def _herramientas_api() -> List[dict]:
-    tools = [dict(t) for t in HERRAMIENTAS]
+def _herramientas_api(extra: Optional[List[dict]] = None) -> List[dict]:
+    tools = [dict(t) for t in HERRAMIENTAS + list(extra or [])]
     # Caché de instrucciones + herramientas: se reusa en cada vuelta de la misma pregunta.
     tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
     return tools
 
 
-def _llamar_api(cfg: dict, system: str, mensajes: List[dict]) -> dict:
+def _llamar_api(cfg: dict, system: str, mensajes: List[dict], extra_tools: Optional[List[dict]] = None,
+                max_tokens: Optional[int] = None, usar_tools: bool = True) -> dict:
+    cuerpo = {
+        "model": cfg["modelo"],
+        "max_tokens": max_tokens or MAX_TOKENS_RESPUESTA,
+        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        "messages": mensajes,
+    }
+    if usar_tools:
+        cuerpo["tools"] = _herramientas_api(extra_tools)
+    return _post_api(cfg, cuerpo)
+
+
+def _post_api(cfg: dict, cuerpo: dict) -> dict:
     r = requests.post(
         API_URL,
         headers={
@@ -135,13 +148,7 @@ def _llamar_api(cfg: dict, system: str, mensajes: List[dict]) -> dict:
             "anthropic-version": API_VERSION,
             "content-type": "application/json",
         },
-        json={
-            "model": cfg["modelo"],
-            "max_tokens": MAX_TOKENS_RESPUESTA,
-            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            "tools": _herramientas_api(),
-            "messages": mensajes,
-        },
+        json=cuerpo,
         timeout=TIMEOUT_SEG,
     )
     if r.status_code != 200:
@@ -192,12 +199,22 @@ def responder(pregunta: str, hoy: Optional[date] = None, empresa: str = "comerci
     cat = catalogo(hoy, empresa=empresa)
     system = _instrucciones(hoy, cat, empresa)
     mensajes: List[dict] = [{"role": "user", "content": pregunta}]
+    out = _bucle(cfg, system, mensajes, empresa)
+    out["segundos"] = round(time.time() - t0, 1)
+    return out
+
+
+def _bucle(cfg: dict, system: str, mensajes: List[dict], empresa: str = "comercial",
+           extra_tools: Optional[List[dict]] = None, ejecutar_extra=None,
+           max_vueltas: int = MAX_VUELTAS, max_tokens: Optional[int] = None) -> dict:
+    """Conversa con Claude ejecutando herramientas hasta la respuesta final."""
+    extra_nombres = {t["name"] for t in (extra_tools or [])}
     pasos: List[dict] = []
     uso = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     texto_final = ""
 
-    for _ in range(MAX_VUELTAS + 1):
-        resp = _llamar_api(cfg, system, mensajes)
+    for _ in range(max_vueltas + 1):
+        resp = _llamar_api(cfg, system, mensajes, extra_tools, max_tokens)
         for k in uso:
             uso[k] += int((resp.get("usage") or {}).get(k) or 0)
         contenido = resp.get("content") or []
@@ -206,15 +223,19 @@ def responder(pregunta: str, hoy: Optional[date] = None, empresa: str = "comerci
         if resp.get("stop_reason") != "tool_use" or not llamadas:
             texto_final = "\n".join(t for t in textos if t).strip()
             break
-        if len(pasos) >= MAX_VUELTAS:
+        if len(pasos) >= max_vueltas:
             texto_final = "\n".join(textos).strip() or "No pude completar el análisis con las consultas permitidas. Intenta acotar la pregunta."
             break
         mensajes.append({"role": "assistant", "content": contenido})
         resultados = []
         for ll in llamadas:
-            res = ejecutar_herramienta(ll.get("name"), ll.get("input") or {}, empresa_defecto=empresa)
+            nombre = ll.get("name")
+            if nombre in extra_nombres and ejecutar_extra:
+                res = ejecutar_extra(nombre, ll.get("input") or {})
+            else:
+                res = ejecutar_herramienta(nombre, ll.get("input") or {}, empresa_defecto=empresa)
             pasos.append({
-                "herramienta": ll.get("name"),
+                "herramienta": nombre,
                 "parametros": ll.get("input") or {},
                 "resumen": _resumen_resultado(res),
                 "resultado": res,
@@ -234,7 +255,6 @@ def responder(pregunta: str, hoy: Optional[date] = None, empresa: str = "comerci
         "costo_usd": costo_usd(cfg["modelo"], uso),
         "modelo": cfg["modelo"],
         "simulacion": False,
-        "segundos": round(time.time() - t0, 1),
     }
 
 

@@ -8,6 +8,13 @@ Al cerrar un cambio relevante: entrada breve aquí + actualizar diccionario si c
 
 ---
 
+## 2026-12-11 — Consultas IA: Proyectos (hilos que se guardan) y datos de gestión
+
+- Pestaña **Proyectos** en `/consultas` (permiso `consultas.proyectos`, hijo de `consultas`): conversaciones que se guardan y se retoman. Cada proyecto tiene **contexto y supuestos** (editable; Claude agrega los que el usuario fija con la herramienta `anotar_supuesto`), un **resumen automático** de los mensajes antiguos (Haiku, cuando hay 8+ mensajes fuera de la ventana de 12) y el historial. Se archiva, no se borra.
+- Herramientas nuevas (solo en Proyectos, `utils/consultas_gestion.py`): `estado_resultados` (mayor por centro de costo con el mismo motor y prorrateos del Informe Gerencial; Administración excluida por defecto), `detalle_cuentas`, `fabrica_empanadas` (costo total, costo por empanada, % de cuentas de Costanera a fábrica y reparto por venta de empanadas) y `calcular` (calculadora segura para escenarios).
+- Tablas nuevas (se crean solas): `consultas_proyecto`, `consultas_proyecto_msg`. El tope mensual y el límite diario suman consultas rápidas + mensajes de proyectos.
+- Íconos de Consultas IA pasan a Bootstrap Icons (Font Awesome no se carga en la app).
+
 ## 2026-12-10 — Consultas IA: selector Comercial / Agrícola
 
 - Botones **Comercial / Agrícola** sobre la caja de pregunta (se recuerda la última elección). La empresa elegida va a las instrucciones de Claude con su catálogo y es la empresa por defecto de todas las herramientas. En el historial las preguntas de la Agrícola llevan el prefijo «[Agrícola]». Ejemplos propios por empresa.
